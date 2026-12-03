@@ -3,7 +3,7 @@ description: "tk-clienti per Android e iPhone: clienti, listino e preventivi, so
 publish_to: 'none'
 
 # 3.0.0 = riscritta in Flutter (la versione Kotlin era la 2.9.2, build 35)
-version: 3.2.9+51
+version: 3.2.10+52
 
 environment:
   sdk: ^3.13.0
@@ -48,6 +48,6 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: assets/icona.png
-  adaptive_icon_background: "#0F172A"
+  adaptive_icon_background: "#2057CE"
   adaptive_icon_foreground: assets/icona-adattiva.png
   remove_alpha_ios: true
