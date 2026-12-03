@@ -25,6 +25,8 @@ const configClienti = ConfigTk(
   accento: accento,
   accentoScuro: accentoScuro,
   simbolo: simboloClienti,
+  logoOriginale: logoIcona,
+  avvioColorato: true,
   manifestUrl:
       'https://dl.dropboxusercontent.com/scl/fi/osu6ero0dsv9wzkd6ajyl/clienti-version.json?rlkey=sdk0y2sm5y2mvgnlmg642xqu4',
 );

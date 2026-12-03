@@ -3,7 +3,7 @@ description: "tk-clienti per Android e iPhone: clienti, listino e preventivi, so
 publish_to: 'none'
 
 # 3.0.0 = riscritta in Flutter (la versione Kotlin era la 2.9.2, build 35)
-version: 3.2.10+52
+version: 3.2.11+53
 
 environment:
   sdk: ^3.13.0
@@ -39,6 +39,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/icona.png
     # font del PDF dei preventivi (il font interno dei PDF non ha il simbolo €)
     - assets/font/Roboto-Regular.ttf
     - assets/font/Roboto-Bold.ttf
