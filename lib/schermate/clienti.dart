@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
+import '../dati/coppia.dart';
 import '../dati/formati.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
+import 'coppia.dart';
 import 'preventivi.dart';
 import 'preventivo_modulo.dart';
 
@@ -194,6 +196,8 @@ class SchermataCliente extends StatelessWidget {
                 indietro: () => Navigator.pop(context),
                 logo: false,
                 azioni: [
+                  if (Coppia.possibile)
+                    AzioneTk(Icons.folder_shared_rounded, 'Cartella in tk-note', () => apriInTkNote(context, c)),
                   AzioneTk(Icons.edit_rounded, 'Modifica', () => vai(context, SchermataModificaCliente(cliente: c))),
                   AzioneTk(Icons.delete_outline_rounded, 'Elimina', () => _elimina(context, c)),
                 ],

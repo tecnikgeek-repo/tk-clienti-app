@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         TkAggiornamento.registra(flutterEngine, this)
+        TkCoppia.registra(flutterEngine, this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.pietrodefilippis.tkclienti/file")
             .setMethodCallHandler { call, result -> gestisci(call, result) }
     }
@@ -105,6 +106,11 @@ class MainActivity : FlutterActivity() {
             "dimensione" to (try { doc?.length() } catch (_: Exception) { null } ?: 0L),
             "modificato" to (try { doc?.lastModified() } catch (_: Exception) { null } ?: 0L),
         )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        TkCoppia.nuovo(intent)
     }
 
     @Deprecated("Deprecated in Java")

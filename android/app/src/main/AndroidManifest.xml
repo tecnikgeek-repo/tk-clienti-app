@@ -27,6 +27,11 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- da tk-note: fare un preventivo al cliente di una cartella (TkCoppia.kt) -->
+            <intent-filter>
+                <action android:name="it.pietrodefilippis.tkclienti.DA_TKNOTE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
         </activity>
         <!-- PDF dei preventivi da condividere o aprire (stessa autorità della versione Kotlin) -->
         <provider
@@ -45,6 +50,12 @@
             android:value="2" />
     </application>
     <queries>
+        <!-- tk-note: le due app si cercano e lavorano in coppia -->
+        <package android:name="it.pietrodefilippis.tknote" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
+        </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <intent>

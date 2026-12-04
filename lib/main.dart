@@ -13,9 +13,11 @@ import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 
 import 'app.dart';
 import 'dati/archivio.dart';
+import 'dati/coppia.dart';
 import 'dati/database.dart';
 import 'dati/impostazioni.dart';
 import 'dati/sincronia.dart';
+import 'schermate/coppia.dart';
 import 'schermate/home.dart';
 import 'tema.dart';
 import 'tk_licenza.dart';
@@ -151,6 +153,10 @@ class _CicloVitaState extends State<_CicloVita> {
   @override
   void initState() {
     super.initState();
+    // tk-note chiede un preventivo per un suo cliente (all'avvio o con l'app già aperta)
+    Coppia.ascolta((m) => WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) arrivoDaTkNote(context, m);
+        }));
     _ascolto = AppLifecycleListener(
       onHide: () => sincronia.salvaInAttesa(),
       onResume: () => sincronia.inPrimoPiano(),

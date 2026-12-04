@@ -14,6 +14,7 @@ import '../dati/modelli.dart';
 import '../dati/pdf_preventivo.dart';
 import '../tema.dart';
 import 'clienti.dart';
+import 'coppia.dart';
 import 'preventivo_modulo.dart';
 
 // ───────────────────────── elenco ─────────────────────────
@@ -408,6 +409,7 @@ class _SchermataPreventivoState extends State<SchermataPreventivo> {
                 const SizedBox(width: 8),
                 Expanded(child: TastoSecondario('Stampa', Icons.print_rounded, _generando ? null : _stampa)),
               ]),
+              CardTkNote(preventivo: p, cliente: c, pdf: _pdf, occupato: _generando),
             ],
           ),
         ),

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tkclienti/dati/archivio.dart';
 import 'package:tkclienti/dati/backup.dart';
+import 'package:tkclienti/dati/coppia.dart';
 import 'package:tkclienti/dati/database.dart';
 import 'package:tkclienti/dati/formati.dart';
 import 'package:tkclienti/dati/impostazioni.dart';
@@ -43,6 +44,18 @@ Cliente mario() => Cliente(
 
 void main() {
   sqfliteFfiInit();
+
+  test('cliente arrivato da tk-note: ritrovato per nome o telefono, i contatti mancanti si completano', () async {
+    final a = await nuovo();
+    final id = await a.salvaCliente(Cliente(nome: 'Mario', cognome: 'Rossi', telefono: '333 1234567'));
+    expect(await clienteDaCoppia(a, ClienteCoppia(nome: 'rossi  MARIO', email: 'mario@esempio.it')), id);
+    expect(a.cliente(id)!.email, 'mario@esempio.it');
+    expect(await clienteDaCoppia(a, ClienteCoppia(nome: 'Altro', telefono: '+39 3331234567')), id);
+    final nuovoId = await clienteDaCoppia(a, ClienteCoppia(nome: 'Rettifiche Punzo', indirizzo: 'Via Roma 1'));
+    expect(nuovoId == id, isFalse);
+    expect(a.cliente(nuovoId)!.indirizzo, 'Via Roma 1');
+    expect(ClienteCoppia.daJson(ClienteCoppia.daCliente(a.cliente(id)!).json).nome, 'Mario Rossi');
+  });
 
   test('JSON come org.json di Android', () {
     expect(numeroJson(22.0), '22');
