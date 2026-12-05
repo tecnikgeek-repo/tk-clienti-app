@@ -51,15 +51,25 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             adb install -r tk-note-app/build/app/outputs/flutter-apk/app-debug.apk
-            adb logcat -c
-            flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee prova.txt || true
-            sleep 10
             mkdir -p esito
-            adb exec-out screencap -p > esito/schermo.png || true
+            adb shell am start -n it.pietrodefilippis.tknote/.MainActivity
+            sleep 25
+            adb exec-out screencap -p > esito/1-avvio.png || true
+            S=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}; adb shell input tap $((W/2)) $((H*93/100))
+            sleep 8
+            adb exec-out screencap -p > esito/2-dopo-inizia.png || true
+            adb shell input keyevent KEYCODE_HOME
+            sleep 3
+            adb logcat -c
+            flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee esito/prova.txt || true
+            sleep 15
+            adb exec-out screencap -p > esito/3-arrivo.png || true
             adb logcat -d > esito/logcat.txt || true
-            adb shell run-as it.pietrodefilippis.tknote find . -maxdepth 4 > esito/file-tknote.txt 2>&1 || true
-            grep -E "PROVA|FileProvider|TkCoppia|AndroidRuntime|Exception|tknote" esito/logcat.txt | tail -80 || true
-            cp prova.txt esito/ || true
+            adb shell run-as it.pietrodefilippis.tknote find . -maxdepth 4 -not -path './app_flutter*' -not -path './code_cache*' > esito/file-tknote.txt 2>&1 || true
+            adb exec-out run-as it.pietrodefilippis.tknote cat databases/tk_note.db > esito/tk_note.db || true
+            sqlite3 esito/tk_note.db "select 'CARTELLA', id, nome from cartelle; select 'NOTA', id, cartella, lista, titolo from note; select 'DOC', id, cartella, nome, file from documenti;" > esito/db.txt 2>&1 || true
+            cat esito/db.txt || true
+            grep -E "flutter|PROVA|TkCoppia" esito/logcat.txt | grep -v "^.* I flutter : *$" | tail -60 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

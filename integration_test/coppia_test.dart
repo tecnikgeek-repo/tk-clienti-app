@@ -40,4 +40,17 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 8));
     expect(esito, 'true');
   });
+
+  testWidgets('conto a tk-note', (t) async {
+    var esito = 'nessuno';
+    try {
+      esito = '${await Coppia.mandaATkNote({'cosa': 'conto', 'cliente': _cliente, 'titolo': 'Preventivo PROVA-001', 'importo': '12345'})}';
+    } catch (e) {
+      esito = 'eccezione $e';
+    }
+    // ignore: avoid_print
+    print('PROVA conto=$esito');
+    await Future<void>.delayed(const Duration(seconds: 8));
+    expect(esito, 'true');
+  });
 }
