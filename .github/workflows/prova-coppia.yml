@@ -60,6 +60,8 @@ jobs:
             adb exec-out screencap -p > esito/2-dopo-inizia.png || true
             adb shell input keyevent KEYCODE_HOME
             sleep 3
+            adb shell am force-stop it.pietrodefilippis.tknote
+            sleep 2
             adb logcat -c
             flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee esito/prova.txt || true
             sleep 15
