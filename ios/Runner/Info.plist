@@ -74,5 +74,24 @@
 	<array>
 		<string>it</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tk-clienti</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tk-note</string>
+	</array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
+	<key>TkCoppiaPortachiavi</key>
+	<string>$(AppIdentifierPrefix)it.pietrodefilippis.coppia</string>
 </dict>
 </plist>

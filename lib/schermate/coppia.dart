@@ -77,7 +77,7 @@ Future<void> consigliaTkNote(BuildContext context) async {
   if (si) await Coppia.store();
 }
 
-/// Nel dettaglio del preventivo: manda PDF e conto a tk-note (solo dove tk-note esiste: Android).
+/// Nel dettaglio del preventivo: manda PDF e conto a tk-note.
 class CardTkNote extends StatelessWidget {
   const CardTkNote({super.key, required this.preventivo, required this.cliente, required this.pdf, this.occupato = false});
 

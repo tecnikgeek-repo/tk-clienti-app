@@ -12,5 +12,123 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    TkCoppia.registra(engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+/// tk-note e tk-clienti in coppia anche su iPhone (gemello di TkCoppia.kt su Android, stessi nomi dei campi).
+/// Chi manda scrive i dati (e il PDF) nel portachiavi che le due app condividono, poi apre l'altra con
+/// «<schema>://coppia»; chi riceve li legge una volta sola e li cancella. Se l'altra non c'è: App Store.
+enum TkCoppia {
+  static let qui = "tk-clienti"
+  static let la = "tk-note"
+  static let idStoreLa = "6842535582"
+  static let massimo = 20 * 1024 * 1024
+  static var canale: FlutterMethodChannel?
+  static var inAttesa: [String: Any]?
+  static var pronto = false
+
+  static func registra(_ messenger: FlutterBinaryMessenger) {
+    let c = FlutterMethodChannel(name: "tk-clienti/coppia", binaryMessenger: messenger)
+    c.setMethodCallHandler { call, result in
+      let arg = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "installata":
+        result(installata())
+      case "iniziale":
+        result(inAttesa)
+        inAttesa = nil
+        pronto = true
+      case "manda", "apri":
+        manda(arg["dati"] as? [String: Any] ?? [:], result)
+      case "store":
+        if let u = URL(string: "https://apps.apple.com/it/app/id\(idStoreLa)") { UIApplication.shared.open(u) }
+        result(true)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    canale = c
+  }
+
+  static func installata() -> Bool {
+    guard let u = URL(string: "\(la)://coppia") else { return false }
+    return UIApplication.shared.canOpenURL(u)
+  }
+
+  private static func ricerca(_ per: String) -> [String: Any] {
+    var q: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "tk-coppia",
+      kSecAttrAccount as String: "per-\(per)",
+    ]
+    if let g = Bundle.main.object(forInfoDictionaryKey: "TkCoppiaPortachiavi") as? String {
+      q[kSecAttrAccessGroup as String] = g
+    }
+    return q
+  }
+
+  private static func scrivi(_ d: Data, per: String) -> Bool {
+    SecItemDelete(ricerca(per) as CFDictionary)
+    var q = ricerca(per)
+    q[kSecValueData as String] = d
+    q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+  }
+
+  /// Letto una volta sola: dopo la lettura si cancella.
+  private static func prendi(_ per: String) -> Data? {
+    var q = ricerca(per)
+    q[kSecReturnData as String] = true
+    var r: CFTypeRef?
+    let esito = SecItemCopyMatching(q as CFDictionary, &r)
+    SecItemDelete(ricerca(per) as CFDictionary)
+    return esito == errSecSuccess ? r as? Data : nil
+  }
+
+  /// Manda all'altra app: «percorso» (il PDF) viaggia dentro il portachiavi.
+  static func manda(_ dati: [String: Any], _ result: @escaping FlutterResult) {
+    var m = [String: String]()
+    for (k, v) in dati where k != "percorso" { m[k] = "\(v)" }
+    var pacco: [String: Any] = ["dati": m]
+    if let p = dati["percorso"] as? String, !p.isEmpty {
+      guard let d = FileManager.default.contents(atPath: p), d.count <= massimo else {
+        result(false)
+        return
+      }
+      pacco["file"] = d.base64EncodedString()
+    }
+    guard let json = try? JSONSerialization.data(withJSONObject: pacco), scrivi(json, per: la),
+      let u = URL(string: "\(la)://coppia")
+    else {
+      result(false)
+      return
+    }
+    UIApplication.shared.open(u, options: [:]) { ok in
+      if !ok { SecItemDelete(ricerca(la) as CFDictionary) }
+      result(ok)
+    }
+  }
+
+  /// Arrivato «<qui>://coppia»: i dati lasciati dall'altra app (all'avvio o con l'app già aperta).
+  static func apri(_ contesti: Set<UIOpenURLContext>) {
+    guard contesti.contains(where: { $0.url.scheme == qui && $0.url.host == "coppia" }),
+      let d = prendi(qui),
+      let pacco = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+    else { return }
+    var m: [String: Any] = (pacco["dati"] as? [String: String]) ?? [:]
+    if let b = pacco["file"] as? String {
+      let cartella = FileManager.default.temporaryDirectory.appendingPathComponent("da-\(la)")
+      try? FileManager.default.createDirectory(at: cartella, withIntermediateDirectories: true)
+      let nome = String(((m["nome"] as? String) ?? "documento.pdf")
+        .replacingOccurrences(of: "[\\\\/:*?\"<>|]", with: " ", options: .regularExpression).prefix(120))
+      let f = cartella.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))-\(nome)")
+      if let dati = Data(base64Encoded: b), (try? dati.write(to: f)) != nil {
+        m["percorso"] = f.path
+      } else {
+        m["errore"] = "file"
+      }
+    }
+    if pronto, let c = canale { c.invokeMethod("arrivato", arguments: m) } else { inAttesa = m }
   }
 }
