@@ -25,7 +25,7 @@ Contenuto serializzaClienti(List<Cliente> clienti, Intestazione intestazione) {
     'version': versioneBackup,
     'tipo': 'clienti',
     'intestazione': intestazione.perJson(),
-    'clienti': [for (final c in ordinati) c.perDb()],
+    'clienti': [for (final c in ordinati) _senzaUid(c.perDb())],
   };
   return Contenuto(utf8.encode(jsonAndroid(radice)), {'clienti': ordinati.length});
 }
@@ -37,9 +37,9 @@ Contenuto serializzaPreventivi(List<Preventivo> prev, List<RigaPreventivo> righe
   final radice = {
     'version': versioneBackup,
     'tipo': 'solo-preventivi',
-    'preventivi': [for (final x in p) x.perDb()],
+    'preventivi': [for (final x in p) _senzaUid(x.perDb())],
     'righe_preventivo': [for (final x in r) x.perDb()],
-    'movimenti': [for (final x in m) x.perDb()],
+    'movimenti': [for (final x in m) _senzaUid(x.perDb())],
   };
   return Contenuto(utf8.encode(jsonAndroid(radice)), {
     'preventivi': p.length,
@@ -92,3 +92,7 @@ FilePreventivi leggiFilePreventivi(List<int> byte) {
     [for (final x in _lista(j['movimenti'])) Movimento.daRiga(x)],
   );
 }
+
+/// I file clienti.json e preventivi.json restano nel formato di sempre (li leggono anche le versioni vecchie e il
+/// programma per computer): l'uid serve solo alla sincronizzazione con Google Drive.
+Map<String, Object?> _senzaUid(Map<String, Object?> m) => m..remove('uid');

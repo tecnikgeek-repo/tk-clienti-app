@@ -1,5 +1,7 @@
 // Numeri e date come nella versione Kotlin (Locale.ITALY): «1.234,56 €», «12/10/2026», «12/10/2026 18:42».
 
+import 'dart:math';
+
 const mesiBrevi = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 
 int adesso() => DateTime.now().millisecondsSinceEpoch;
@@ -80,3 +82,8 @@ String perCampo(double v) {
   if (t.contains('e')) t = v.toStringAsFixed(4).replaceAll('.', ',');
   return t;
 }
+
+final _caso = Random.secure();
+
+/// Codice unico di 32 cifre esadecimali (come lower(hex(randomblob(16))) di SQLite).
+String nuovoUid() => [for (var i = 0; i < 16; i++) _caso.nextInt(256).toRadixString(16).padLeft(2, '0')].join();

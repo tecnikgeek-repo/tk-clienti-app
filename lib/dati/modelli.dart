@@ -10,6 +10,7 @@ String _s(Object? v, [String predefinito = '']) => v == null ? predefinito : '$v
 class Cliente {
   Cliente({
     this.id = 0,
+    this.uid = '',
     this.nome = '',
     this.cognome = '',
     this.telefono = '',
@@ -31,6 +32,9 @@ class Cliente {
         updatedAt = updatedAt ?? adesso();
 
   int id;
+
+  /// Codice unico, uguale su tutti i dispositivi (sincronizzazione).
+  String uid;
   String nome, cognome, telefono, email, piva, codiceFiscale, codiceSdi, pec;
   String indirizzo, cap, citta, provincia, note, tag;
 
@@ -46,6 +50,7 @@ class Cliente {
 
   factory Cliente.daRiga(Map<String, Object?> r) => Cliente(
         id: _i(r['id']),
+        uid: _s(r['uid']),
         nome: _s(r['nome']),
         cognome: _s(r['cognome']),
         telefono: _s(r['telefono']),
@@ -68,6 +73,7 @@ class Cliente {
   /// Riga del database e del file clienti.json (stesso ordine dei campi della versione Kotlin).
   Map<String, Object?> perDb({bool conId = true}) => {
         if (conId) 'id': id,
+        'uid': uid,
         'nome': nome,
         'cognome': cognome,
         'telefono': telefono,
@@ -170,6 +176,7 @@ class Articolo {
 class Movimento {
   Movimento({
     this.id = 0,
+    this.uid = '',
     this.articoloId = 0,
     this.tipo = 'CARICO',
     this.quantita = 0,
@@ -181,6 +188,9 @@ class Movimento {
   }) : data = data ?? adesso();
 
   int id, articoloId;
+
+  /// Codice unico, uguale su tutti i dispositivi (sincronizzazione).
+  String uid;
   String tipo;
   double quantita, giacenzaPrecedente, giacenzaNuova;
   String causale, riferimento;
@@ -188,6 +198,7 @@ class Movimento {
 
   factory Movimento.daRiga(Map<String, Object?> r) => Movimento(
         id: _i(r['id']),
+        uid: _s(r['uid']),
         articoloId: _i(r['articoloId']),
         tipo: _s(r['tipo']),
         quantita: _d(r['quantita']),
@@ -200,6 +211,7 @@ class Movimento {
 
   Map<String, Object?> perDb({bool conId = true}) => {
         if (conId) 'id': id,
+        'uid': uid,
         'articoloId': articoloId,
         'tipo': tipo,
         'quantita': quantita,
@@ -218,6 +230,7 @@ const statiPreventivo = ['BOZZA', 'INVIATO', 'ACCETTATO', 'RIFIUTATO'];
 class Preventivo {
   Preventivo({
     this.id = 0,
+    this.uid = '',
     this.numero = '',
     this.clienteId = 0,
     int? data,
@@ -237,6 +250,9 @@ class Preventivo {
         updatedAt = updatedAt ?? adesso();
 
   int id;
+
+  /// Codice unico, uguale su tutti i dispositivi (sincronizzazione).
+  String uid;
   String numero;
   int clienteId, data, validita;
   double ivaPercentuale, scontoGlobale, totaleImponibile, totaleIva, totale;
@@ -248,6 +264,7 @@ class Preventivo {
 
   factory Preventivo.daRiga(Map<String, Object?> r) => Preventivo(
         id: _i(r['id']),
+        uid: _s(r['uid']),
         numero: _s(r['numero']),
         clienteId: _i(r['clienteId']),
         data: _i(r['data'], adesso()),
@@ -266,6 +283,7 @@ class Preventivo {
 
   Map<String, Object?> perDb({bool conId = true}) => {
         if (conId) 'id': id,
+        'uid': uid,
         'numero': numero,
         'clienteId': clienteId,
         'data': data,
