@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
+import '../dati/coppia.dart';
 import '../dati/drive.dart';
 import '../dati/file_collegati.dart';
 import '../dati/formati.dart';
@@ -16,6 +17,7 @@ import '../dati/impostazioni.dart';
 import '../dati/modelli.dart';
 import '../dati/sincronia.dart';
 import '../tema.dart';
+import 'coppia.dart';
 
 class SchermataImpostazioni extends StatefulWidget {
   const SchermataImpostazioni({super.key});
@@ -141,6 +143,8 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     try {
       regista.cambia(null);
       if (cancella) await sincroDrive(await getTemporaryDirectory()).svuota();
+      final coppia = await coppiaNuvola();
+      await (cancella ? coppia.svuota() : coppia.togliPresenza());
       await AccessoGoogle.scollega();
       await impostazioni.impostaDrive(false);
       await impostazioni.impostaEsitoDrive(0, 0, 0);
@@ -292,6 +296,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
                 children: [
                   _cardDrive(),
                   const SizedBox(height: 12),
+                  if (Coppia.possibile) ...[const CardInCoppia(), const SizedBox(height: 12)],
                   _cardCommissione(),
                   const SizedBox(height: 12),
                   if (!fileCollegabili && !impostazioni.drive) ...[_avvisoIos(), const SizedBox(height: 12)],

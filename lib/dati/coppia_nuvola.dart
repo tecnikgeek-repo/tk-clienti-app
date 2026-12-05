@@ -1,0 +1,289 @@
+// tk-clienti e tk-note in coppia attraverso lo spazio Google comune (stesso progetto, stesso appDataFolder).
+// FILE IDENTICO nelle due app (tk-clienti-app e tk-note-app); tk_coppia_nuvola.py dei programmi fa le stesse cose
+// con gli stessi file, così telefoni e computer si parlano.
+//
+// - presenza-<app>-<dispositivo>.json: chi c'è e dove (app, versione, piattaforma, nome del dispositivo, quando).
+// - coppia-<app destinataria>-<id>.json, col PDF accanto (.pdf): un messaggio da eseguire una volta sola.
+//
+// Ogni app cancella solo i file suoi: la sua presenza e i messaggi indirizzati a lei. Un messaggio lo prende chi
+// riesce a cancellarne il file: se lo stanno leggendo due dispositivi insieme, uno solo lo esegue.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+class FileCoppia {
+  FileCoppia(this.id, this.nome, this.cambiato);
+  final String id, nome;
+  final DateTime cambiato;
+}
+
+/// Lo spazio online visto dalla coppia (Google Drive; nelle prove uno finto).
+abstract class CasellaCoppia {
+  /// I file che cominciano con «presenza-» o «coppia-».
+  Future<List<FileCoppia>> elencoCoppia();
+  Future<List<int>> leggiCoppia(FileCoppia f);
+  Future<void> caricaCoppia(String nome, List<int> dati, {FileCoppia? esistente});
+
+  /// Falso se il file non c'era più (l'ha già preso un altro dispositivo).
+  Future<bool> eliminaCoppia(FileCoppia f);
+}
+
+/// Dove l'app tiene i suoi appunti sulla coppia (nelle app: SharedPreferences).
+abstract class MemoriaCoppia {
+  String coppiaLeggi(String chiave);
+  Future<void> coppiaScrivi(String chiave, String valore);
+}
+
+const giorniPresenza = 60, giorniMessaggi = 30;
+const _giorno = 24 * 3600 * 1000;
+const _rinnovaPresenza = 20 * 3600 * 1000;
+
+String altraApp(String app) => app == 'tk-clienti' ? 'tk-note' : 'tk-clienti';
+
+String nuovoIdMessaggio() {
+  final r = Random.secure();
+  return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+}
+
+class Presenza {
+  Presenza({
+    required this.app,
+    required this.dispositivo,
+    required this.nome,
+    required this.piattaforma,
+    required this.versione,
+    required this.quando,
+  });
+
+  final String app, dispositivo, nome, piattaforma, versione;
+  final int quando;
+
+  Map<String, Object?> get json => {
+        'app': app,
+        'formato': 1,
+        'dispositivo': dispositivo,
+        'nome': nome,
+        'piattaforma': piattaforma,
+        'versione': versione,
+        'quando': quando,
+      };
+
+  static Presenza? da(Object? m) {
+    if (m is! Map || m['app'] is! String || m['dispositivo'] is! String) return null;
+    String s(String k) => '${m[k] ?? ''}';
+    final q = m['quando'];
+    return Presenza(
+        app: s('app'),
+        dispositivo: s('dispositivo'),
+        nome: s('nome'),
+        piattaforma: s('piattaforma'),
+        versione: s('versione'),
+        quando: q is num ? q.toInt() : 0);
+  }
+}
+
+/// «oggi», «ieri», «3 giorni fa».
+String quandoFa(int ms, int ora) {
+  final oggi = DateTime.fromMillisecondsSinceEpoch(ora);
+  final allora = DateTime.fromMillisecondsSinceEpoch(ms);
+  final giorni = DateTime(oggi.year, oggi.month, oggi.day).difference(DateTime(allora.year, allora.month, allora.day)).inDays;
+  return giorni <= 0 ? 'oggi' : giorni == 1 ? 'ieri' : '$giorni giorni fa';
+}
+
+/// «PC ufficio (oggi), iPhone (3 giorni fa)».
+String descriviPresenze(List<Presenza> p, int ora) =>
+    p.map((x) => '${x.nome.isEmpty ? x.piattaforma : x.nome} (${quandoFa(x.quando, ora)})').join(', ');
+
+class CoppiaNuvola {
+  CoppiaNuvola(
+    this.casella,
+    this.memoria, {
+    required this.app,
+    required this.dispositivo,
+    required this.nome,
+    required this.piattaforma,
+    required this.versione,
+    required this.temp,
+    int Function()? ora,
+  }) : ora = ora ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final CasellaCoppia casella;
+  final MemoriaCoppia memoria;
+  final String app, dispositivo, nome, piattaforma, versione;
+  final Directory temp;
+  final int Function() ora;
+
+  String get altra => altraApp(app);
+  String get _miaPresenza => 'presenza-$app-$dispositivo.json';
+
+  /// Le presenze dell'altra app negli ultimi 60 giorni, dalla più recente (senza chiedere a Internet).
+  static List<Presenza> presenze(MemoriaCoppia m, {int? ora}) {
+    final adesso = ora ?? DateTime.now().millisecondsSinceEpoch;
+    final out = <Presenza>[];
+    for (final v in _mappa(m.coppiaLeggi('coppia_altre')).values) {
+      final p = v is Map ? Presenza.da(v['p']) : null;
+      if (p != null && adesso - p.quando <= giorniPresenza * _giorno) out.add(p);
+    }
+    return out..sort((a, b) => b.quando.compareTo(a.quando));
+  }
+
+  static Map<String, Object?> _mappa(String t) {
+    try {
+      final j = jsonDecode(t);
+      return j is Map ? j.cast<String, Object?>() : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static List<String> _elenco(String t) {
+    try {
+      final j = jsonDecode(t);
+      return j is List ? [for (final x in j) '$x'] : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// A ogni sincronizzazione: la mia presenza, quelle dell'altra app e i messaggi arrivati.
+  /// [esegui] riceve il messaggio (col «percorso» del PDF scaricato, se c'è) e gestisce da sé i suoi errori.
+  /// Restituisce quanti messaggi sono stati eseguiti.
+  Future<int> giro(Future<void> Function(Map<String, String> m) esegui) async {
+    final files = await casella.elencoCoppia();
+    final adesso = ora();
+    int t(FileCoppia f) => f.cambiato.millisecondsSinceEpoch;
+
+    // 1. dove c'è l'altra app (un file si rilegge solo se è cambiato)
+    final vecchie = _mappa(memoria.coppiaLeggi('coppia_altre'));
+    final nuove = <String, Object?>{};
+    for (final f in files.where((f) => f.nome.startsWith('presenza-$altra-') && f.nome.endsWith('.json'))) {
+      final gia = vecchie[f.nome];
+      if (gia is Map && gia['t'] == t(f)) {
+        nuove[f.nome] = gia;
+        continue;
+      }
+      if (adesso - t(f) > giorniPresenza * _giorno) continue;
+      try {
+        final p = Presenza.da(jsonDecode(utf8.decode(await casella.leggiCoppia(f))));
+        if (p != null && p.app == altra) nuove[f.nome] = {'t': t(f), 'p': p.json};
+      } catch (_) {}
+    }
+    await memoria.coppiaScrivi('coppia_altre', jsonEncode(nuove));
+
+    // 2. la mia presenza: si riscrive se è cambiata, se manca o una volta al giorno
+    final mia = files.where((f) => f.nome == _miaPresenza).firstOrNull;
+    final firma = jsonEncode([nome, piattaforma, versione]);
+    final scritta = memoria.coppiaLeggi('coppia_presenza').split('\n');
+    final quando = scritta.length == 2 ? int.tryParse(scritta[1]) ?? 0 : 0;
+    if (mia == null || scritta.first != firma || adesso - quando > _rinnovaPresenza) {
+      final p = Presenza(
+          app: app, dispositivo: dispositivo, nome: nome, piattaforma: piattaforma, versione: versione, quando: adesso);
+      await casella.caricaCoppia(_miaPresenza, utf8.encode(jsonEncode(p.json)), esistente: mia);
+      await memoria.coppiaScrivi('coppia_presenza', '$firma\n$adesso');
+    }
+    // dispositivi della mia app spariti da più di 60 giorni
+    for (final f in files.where((f) => f.nome.startsWith('presenza-$app-') && f.nome != _miaPresenza)) {
+      if (adesso - t(f) > giorniPresenza * _giorno) await casella.eliminaCoppia(f);
+    }
+
+    // 3. i messaggi per me, dal più vecchio
+    final prefisso = 'coppia-$app-';
+    final pdf = {for (final f in files) if (f.nome.startsWith(prefisso) && f.nome.endsWith('.pdf')) f.nome: f};
+    final fatti = _elenco(memoria.coppiaLeggi('coppia_fatti'));
+    final messaggi = files.where((f) => f.nome.startsWith(prefisso) && f.nome.endsWith('.json')).toList()
+      ..sort((a, b) => a.cambiato.compareTo(b.cambiato));
+    var eseguiti = 0;
+    for (final f in messaggi) {
+      final id = f.nome.substring(prefisso.length, f.nome.length - 5);
+      final allegato = pdf.remove('$prefisso$id.pdf');
+      if (adesso - t(f) > giorniMessaggi * _giorno || fatti.contains(id)) {
+        await casella.eliminaCoppia(f);
+        if (allegato != null) await casella.eliminaCoppia(allegato);
+        continue;
+      }
+      Map<String, String> m;
+      try {
+        final j = jsonDecode(utf8.decode(await casella.leggiCoppia(f))) as Map;
+        m = {for (final e in j.entries) '${e.key}': '${e.value ?? ''}'};
+      } catch (_) {
+        await casella.eliminaCoppia(f); // illeggibile: non si potrà mai eseguire
+        if (allegato != null) await casella.eliminaCoppia(allegato);
+        continue;
+      }
+      if (m['formato'] != '1') continue; // di una versione più nuova: lo prenderà un dispositivo aggiornato
+      File? scaricato;
+      if (allegato != null) {
+        await temp.create(recursive: true);
+        scaricato = File('${temp.path}${Platform.pathSeparator}coppia-$id.pdf');
+        await scaricato.writeAsBytes(await casella.leggiCoppia(allegato), flush: true);
+      }
+      // lo prende chi riesce a cancellarlo
+      if (!await casella.eliminaCoppia(f)) {
+        if (scaricato != null && scaricato.existsSync()) await scaricato.delete();
+        continue;
+      }
+      fatti.add(id);
+      await memoria.coppiaScrivi(
+          'coppia_fatti', jsonEncode(fatti.length > 300 ? fatti.sublist(fatti.length - 300) : fatti));
+      try {
+        await esegui({...m, 'percorso': ?scaricato?.path});
+        eseguiti++;
+      } catch (_) {
+        // chi esegue avvisa da sé
+      } finally {
+        if (allegato != null) await casella.eliminaCoppia(allegato);
+        if (scaricato != null && scaricato.existsSync()) await scaricato.delete();
+      }
+    }
+    // PDF rimasti senza messaggio da più di un giorno
+    for (final f in pdf.values) {
+      if (adesso - t(f) > _giorno) await casella.eliminaCoppia(f);
+    }
+    return eseguiti;
+  }
+
+  /// Manda un messaggio all'altra app su un altro dispositivo; [pdf] viaggia accanto. Restituisce l'id.
+  Future<String> manda(Map<String, String> dati, {File? pdf}) async {
+    final id = nuovoIdMessaggio();
+    final m = {
+      ...dati,
+      'formato': '1',
+      'id': id,
+      'da': app,
+      'a': altra,
+      'creato': '${ora()}',
+      'dispositivo': nome,
+      if (pdf != null) 'pdf': '1',
+    }..remove('percorso');
+    // prima il PDF, poi il messaggio che ne parla
+    if (pdf != null) await casella.caricaCoppia('coppia-$altra-$id.pdf', await pdf.readAsBytes());
+    await casella.caricaCoppia('coppia-$altra-$id.json', utf8.encode(jsonEncode(m)));
+    return id;
+  }
+
+  /// Scollegando Google: la mia presenza sparisce, così l'altra app non mi manda più niente qui.
+  Future<void> togliPresenza() async {
+    for (final f in await casella.elencoCoppia()) {
+      if (f.nome == _miaPresenza) await casella.eliminaCoppia(f);
+    }
+    await memoria.coppiaScrivi('coppia_presenza', '');
+  }
+
+  /// «Scollega e cancella»: tutti i file della coppia che sono di questa app.
+  Future<void> svuota() async {
+    for (final f in await casella.elencoCoppia()) {
+      if (f.nome.startsWith('presenza-$app-') || f.nome.startsWith('coppia-$app-')) await casella.eliminaCoppia(f);
+    }
+    await memoria.coppiaScrivi('coppia_presenza', '');
+  }
+}
+
+/// Ultimo messaggio mandato o ricevuto, per il riquadro «In coppia»: «testo\nquando».
+Future<void> ricordaCoppia(MemoriaCoppia m, String chiave, String testo, {int? ora}) =>
+    m.coppiaScrivi(chiave, '${testo.replaceAll('\n', ' ')}\n${ora ?? DateTime.now().millisecondsSinceEpoch}');
+
+(String, int)? ricordoCoppia(MemoriaCoppia m, String chiave) {
+  final v = m.coppiaLeggi(chiave).split('\n');
+  if (v.length != 2 || v[0].isEmpty) return null;
+  return (v[0], int.tryParse(v[1]) ?? 0);
+}

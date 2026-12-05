@@ -37,6 +37,7 @@ object TkCoppia {
                     "iniziale" -> { result.success(coda.toList()); coda.clear(); pronto = true }
                     "manda" -> result.success(manda(a, call.argument<Map<String, Any?>>("dati") ?: emptyMap()))
                     "store" -> { store(a, call.argument<String>("pacchetto") ?: TKNOTE); result.success(true) }
+                    "dispositivo" -> result.success(nomeDispositivo())
                     else -> result.notImplemented()
                 }
             }
@@ -85,5 +86,12 @@ object TkCoppia {
             a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pacchetto"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+
+    /** «Samsung SM-A536B»: il nome con cui gli altri dispositivi vedono questo telefono. */
+    private fun nomeDispositivo(): String {
+        val marca = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        val modello = android.os.Build.MODEL.orEmpty()
+        return if (modello.lowercase().startsWith(marca.lowercase())) modello else "$marca $modello".trim()
     }
 }

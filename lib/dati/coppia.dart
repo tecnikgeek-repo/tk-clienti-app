@@ -1,34 +1,39 @@
-// tk-clienti e tk-note in coppia su Android (TkCoppia.kt) e su iPhone (TkCoppia in AppDelegate.swift).
-// Da qui il PDF del preventivo, il conto da incassare e i dati del cliente vanno nella cartella del cliente
-// in tk-note; da tk-note arriva la richiesta di fare un preventivo. Se l'altra app non c'è si consiglia di installarla.
+// tk-clienti e tk-note in coppia. Sullo stesso telefono: Android (TkCoppia.kt) e iPhone (TkCoppia in
+// AppDelegate.swift). Su un altro dispositivo con lo stesso account Google: messaggi nello spazio comune
+// (coppia_nuvola.dart). Da qui il PDF del preventivo, il conto da incassare e i dati del cliente vanno nella cartella
+// del cliente in tk-note; da tk-note arriva la richiesta di fare un preventivo. Se l'altra app non c'è si consiglia.
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'archivio.dart';
+import 'coppia_nuvola.dart';
 import 'modelli.dart';
 
 /// Il cliente come lo passano le due app (stessi nomi dei campi in tk-note).
+/// [uid] = il cliente qui, [rif] = la sua cartella in tk-note, se si conosce già.
 class ClienteCoppia {
-  ClienteCoppia({this.nome = '', this.telefono = '', this.email = '', this.indirizzo = ''});
+  ClienteCoppia({this.uid = '', this.rif = '', this.nome = '', this.telefono = '', this.email = '', this.indirizzo = ''});
 
-  String nome, telefono, email, indirizzo;
+  String uid, rif, nome, telefono, email, indirizzo;
 
   factory ClienteCoppia.daJson(String? t) {
     try {
       final m = jsonDecode(t ?? '') as Map<String, dynamic>;
       String s(String k) => '${m[k] ?? ''}'.trim();
-      return ClienteCoppia(nome: s('nome'), telefono: s('telefono'), email: s('email'), indirizzo: s('indirizzo'));
+      return ClienteCoppia(
+          uid: s('uid'), rif: s('rif'), nome: s('nome'), telefono: s('telefono'), email: s('email'), indirizzo: s('indirizzo'));
     } catch (_) {
       return ClienteCoppia();
     }
   }
 
-  factory ClienteCoppia.daCliente(Cliente c) =>
-      ClienteCoppia(nome: c.nominativo, telefono: c.telefono, email: c.email, indirizzo: c.indirizzoCompleto);
+  factory ClienteCoppia.daCliente(Cliente c) => ClienteCoppia(
+      uid: c.uid, rif: c.rifNote, nome: c.nominativo, telefono: c.telefono, email: c.email, indirizzo: c.indirizzoCompleto);
 
-  String get json => jsonEncode({'nome': nome, 'telefono': telefono, 'email': email, 'indirizzo': indirizzo});
+  String get json => jsonEncode(
+      {'uid': uid, 'rif': rif, 'nome': nome, 'telefono': telefono, 'email': email, 'indirizzo': indirizzo});
 }
 
 String _normale(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -39,12 +44,15 @@ String _cifre(String s) {
   return d.length > 9 ? d.substring(d.length - 9) : d;
 }
 
-/// Il cliente in anagrafica con lo stesso nome (in tutti e due gli ordini) o lo stesso telefono, altrimenti
-/// uno nuovo. I contatti che mancano si completano, quelli scritti qui non si toccano. Restituisce l'id.
+/// Il cliente arrivato da tk-note: prima il legame (uid), poi lo stesso nome (in tutti e due gli ordini), poi lo
+/// stesso telefono, altrimenti uno nuovo. Il legame con la cartella si ricorda. I contatti che mancano si
+/// completano, quelli scritti qui non si toccano. Restituisce l'id.
 Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
   final nome = _normale(x.nome), tel = _cifre(x.telefono);
   Cliente? trovato;
-  if (nome.isNotEmpty) {
+  if (x.rif.isNotEmpty) trovato = a.clienti.where((c) => c.uid == x.rif).firstOrNull;
+  if (trovato == null && x.uid.isNotEmpty) trovato = a.clienti.where((c) => c.rifNote == x.uid).firstOrNull;
+  if (trovato == null && nome.isNotEmpty) {
     trovato = a.clienti
         .where((c) => _normale(c.nominativo) == nome || _normale('${c.cognome} ${c.nome}') == nome)
         .firstOrNull;
@@ -52,9 +60,17 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
   if (trovato == null && tel.length >= 6) trovato = a.clienti.where((c) => _cifre(c.telefono) == tel).firstOrNull;
   if (trovato == null) {
     return a.salvaCliente(Cliente(
-        nome: x.nome.isEmpty ? 'Cliente' : x.nome, telefono: x.telefono, email: x.email, indirizzo: x.indirizzo));
+        nome: x.nome.isEmpty ? 'Cliente' : x.nome,
+        telefono: x.telefono,
+        email: x.email,
+        indirizzo: x.indirizzo,
+        rifNote: x.uid));
   }
   var cambiato = false;
+  if (x.uid.isNotEmpty && trovato.rifNote != x.uid) {
+    trovato.rifNote = x.uid;
+    cambiato = true;
+  }
   if (trovato.telefono.trim().isEmpty && x.telefono.isNotEmpty) {
     trovato.telefono = x.telefono;
     cambiato = true;
@@ -69,6 +85,37 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
   }
   return cambiato ? a.salvaCliente(trovato) : trovato.id;
 }
+
+/// Arrivato da tk-note su un altro dispositivo, mentre qui si sincronizzava: il cliente si prepara subito,
+/// il riquadro in Home dice cosa è arrivato e lo apre. Mai in silenzio, anche se qualcosa non va.
+Future<void> arrivoDaNuvola(Archivio a, MemoriaCoppia mem, Map<String, String> m) async {
+  final da = (m['dispositivo'] ?? '').isEmpty ? 'tk-note' : 'tk-note (${m['dispositivo']})';
+  String testo;
+  Map<String, String> apri;
+  try {
+    final x = ClienteCoppia.daJson(m['cliente']);
+    final id = await clienteDaCoppia(a, x);
+    final c = a.clienti.where((c) => c.id == id).firstOrNull;
+    final chi = c?.nominativo ?? x.nome;
+    if (m['cosa'] == 'preventivo') {
+      testo = 'Da $da: fai un preventivo a $chi';
+      apri = {'cosa': 'preventivo', 'cliente': c?.uid ?? ''};
+    } else {
+      testo = 'Da $da: il cliente $chi';
+      apri = {'cosa': 'cliente', 'cliente': c?.uid ?? ''};
+    }
+  } catch (e) {
+    debugPrint('coppia: $e');
+    testo = 'Da $da è arrivato un cliente che non sono riuscito a leggere: rimandalo da tk-note.';
+    apri = {};
+  }
+  await ricordaCoppia(mem, 'coppia_ricevuto', testo);
+  await mem.coppiaScrivi('coppia_arrivo', jsonEncode({...apri, 'testo': testo}));
+  arrivoCoppia.value++;
+}
+
+/// Cambia quando c'è un riquadro «arrivato» nuovo da mostrare in Home.
+final arrivoCoppia = ValueNotifier<int>(0);
 
 class Coppia {
   static const _canale = MethodChannel('tk-clienti/coppia');
@@ -86,6 +133,17 @@ class Coppia {
       return false;
     }
   }
+
+  /// «Samsung SM-A536B», «iPhone»: come gli altri dispositivi vedono questo.
+  static Future<String> nomeDispositivo() async {
+    try {
+      final n = (await _canale.invokeMethod<String>('dispositivo'))?.trim() ?? '';
+      if (n.isNotEmpty) return n;
+    } catch (_) {}
+    return defaultTargetPlatform == TargetPlatform.iOS ? 'iPhone' : 'Telefono Android';
+  }
+
+  static String get piattaforma => defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
   /// [arrivo] = richiesta mandata da tk-note (all'avvio o con l'app già aperta).
   static Future<void> ascolta(void Function(Map<String, dynamic> dati) arrivo) async {

@@ -7,6 +7,7 @@ import '../dati/coppia.dart';
 import '../dati/formati.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
+import 'contatta.dart';
 import 'coppia.dart';
 import 'preventivi.dart';
 import 'preventivo_modulo.dart';
@@ -229,7 +230,7 @@ class SchermataCliente extends StatelessWidget {
                           const Text('Nessun contatto registrato',
                               style: TextStyle(color: grigio500, fontWeight: FontWeight.w600)),
                         if (c.telefono.trim().isNotEmpty)
-                          _Contatto(Icons.call_rounded, c.telefono, 'tel:${c.telefono.replaceAll(' ', '')}'),
+                          _Contatto(Icons.call_rounded, c.telefono, '', tocca: () => contatta(context, c.telefono)),
                         if (c.email.trim().isNotEmpty) _Contatto(Icons.mail_rounded, c.email, 'mailto:${c.email}'),
                         if (c.pec.trim().isNotEmpty) _Contatto(Icons.verified_rounded, 'PEC ${c.pec}', 'mailto:${c.pec}'),
                       ]),
@@ -306,15 +307,16 @@ class _Cifra extends StatelessWidget {
 }
 
 class _Contatto extends StatelessWidget {
-  const _Contatto(this.icona, this.testo, this.link);
+  const _Contatto(this.icona, this.testo, this.link, {this.tocca});
 
   final IconData icona;
   final String testo, link;
+  final VoidCallback? tocca;
 
   @override
   Widget build(BuildContext context) => InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: () => launchUrl(Uri.parse(link)),
+        onTap: tocca ?? () => launchUrl(Uri.parse(link)),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(children: [

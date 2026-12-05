@@ -2,14 +2,15 @@
 // così chi aggiorna ritrova clienti, articoli, preventivi e movimenti senza fare niente.
 // Schema 4 (sincronizzazione con Google Drive): un codice unico «uid» per clienti, preventivi e movimenti, uguale
 // su tutti i dispositivi, e la tabella «eliminati» (le cancellazioni non devono ricomparire da un altro dispositivo).
+// Schema 5 (coppia con tk-note): «rifNote» nel cliente, l'uid della sua cartella in tk-note.
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 const nomeDatabase = 'tk_clienti.db';
-const versioneDatabase = 4;
+const versioneDatabase = 5;
 
 /// Schema identico a quello creato da Room alla versione 3 (per chi installa da zero), più le aggiunte del 4.
-const _schema = [..._schema3, ..._schema4];
+const _schema = [..._schema3, ..._schema4, ..._schema5];
 
 const _schema3 = [
   'CREATE TABLE IF NOT EXISTS clienti (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, nome TEXT NOT NULL, '
@@ -52,6 +53,9 @@ const _schema4 = [
   'CREATE TABLE IF NOT EXISTS eliminati (uid TEXT PRIMARY KEY NOT NULL, quando INTEGER NOT NULL)',
 ];
 
+/// Aggiunta dello schema 5: il legame con la cartella del cliente in tk-note.
+const _schema5 = ["ALTER TABLE clienti ADD COLUMN rifNote TEXT NOT NULL DEFAULT ''"];
+
 /// Dà un uid a chi non ce l'ha (dopo la migrazione e, per sicurezza, a ogni apertura).
 Future<void> assegnaUid(DatabaseExecutor db) async {
   for (final t in ['clienti', 'preventivi', 'movimenti_magazzino']) {
@@ -76,6 +80,11 @@ Future<void> _migra(Database db, int da) async {
       await db.execute(s);
     }
     for (final s in _schema4) {
+      await db.execute(s);
+    }
+  }
+  if (da < 5) {
+    for (final s in _schema5) {
       await db.execute(s);
     }
   }

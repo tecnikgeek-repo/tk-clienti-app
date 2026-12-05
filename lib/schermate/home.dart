@@ -12,6 +12,7 @@ import '../tk_pro.dart';
 import 'andamento.dart';
 import 'articoli.dart';
 import 'clienti.dart';
+import 'coppia.dart';
 import 'impostazioni.dart';
 import 'preventivi.dart';
 import 'preventivo_modulo.dart';
@@ -142,6 +143,7 @@ class _SchermataHomeState extends State<SchermataHome> {
                   child: ListView(
                     padding: EdgeInsets.fromLTRB(14, 14, 14, spazioFondo(context)),
                     children: [
+                      const RiquadroArrivo(),
                       Row(children: [
                         Expanded(
                             child: _Rapida('Nuovo\ncliente', Icons.person_add_alt_1_rounded, accento,

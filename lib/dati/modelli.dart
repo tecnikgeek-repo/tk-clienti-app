@@ -11,6 +11,7 @@ class Cliente {
   Cliente({
     this.id = 0,
     this.uid = '',
+    this.rifNote = '',
     this.nome = '',
     this.cognome = '',
     this.telefono = '',
@@ -35,6 +36,9 @@ class Cliente {
 
   /// Codice unico, uguale su tutti i dispositivi (sincronizzazione).
   String uid;
+
+  /// uid della cartella del cliente in tk-note (legame della coppia); vuoto = non ancora legato.
+  String rifNote;
   String nome, cognome, telefono, email, piva, codiceFiscale, codiceSdi, pec;
   String indirizzo, cap, citta, provincia, note, tag;
 
@@ -51,6 +55,7 @@ class Cliente {
   factory Cliente.daRiga(Map<String, Object?> r) => Cliente(
         id: _i(r['id']),
         uid: _s(r['uid']),
+        rifNote: _s(r['rifNote']),
         nome: _s(r['nome']),
         cognome: _s(r['cognome']),
         telefono: _s(r['telefono']),
@@ -74,6 +79,7 @@ class Cliente {
   Map<String, Object?> perDb({bool conId = true}) => {
         if (conId) 'id': id,
         'uid': uid,
+        'rifNote': rifNote,
         'nome': nome,
         'cognome': cognome,
         'telefono': telefono,

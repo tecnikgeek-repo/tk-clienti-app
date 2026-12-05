@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'coppia_nuvola.dart';
 import 'modelli.dart';
 import 'sincro_drive.dart';
 
@@ -73,7 +74,7 @@ enum Dominio {
   final String chiave;
 }
 
-class Impostazioni implements MemoriaSincro {
+class Impostazioni implements MemoriaSincro, MemoriaCoppia {
   Impostazioni._(this._p);
 
   final SharedPreferences _p;
@@ -83,6 +84,12 @@ class Impostazioni implements MemoriaSincro {
   @override
   late ConfigCommissione commissione;
   final Map<Dominio, ConfigFile> _file = {};
+
+  // appunti della coppia con tk-note (presenze, messaggi già fatti, ultimo mandato e ricevuto)
+  @override
+  String coppiaLeggi(String chiave) => _p.getString(chiave) ?? '';
+  @override
+  Future<void> coppiaScrivi(String chiave, String valore) => _p.setString(chiave, valore);
 
   static Future<Impostazioni> carica() async {
     final i = Impostazioni._(await SharedPreferences.getInstance());
