@@ -22,15 +22,19 @@ object TkCoppia {
     const val TKNOTE = "it.pietrodefilippis.tknote"
 
     private var canale: MethodChannel? = null
-    private var inAttesa: Map<String, Any?>? = null
+
+    /** Arrivati prima che l'app fosse pronta: in fila, mai uno al posto dell'altro. */
+    private val coda = mutableListOf<Map<String, Any?>>()
+    private var pronto = false
 
     fun registra(engine: FlutterEngine, a: Activity) {
-        inAttesa = leggi(a.intent) ?: inAttesa
+        pronto = false
+        leggi(a.intent)?.let { coda.add(it) }
         canale = MethodChannel(engine.dartExecutor.binaryMessenger, "tk-clienti/coppia").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "installata" -> result.success(installata(a, call.argument<String>("pacchetto") ?: TKNOTE))
-                    "iniziale" -> { result.success(inAttesa); inAttesa = null }
+                    "iniziale" -> { result.success(coda.toList()); coda.clear(); pronto = true }
                     "manda" -> result.success(manda(a, call.argument<Map<String, Any?>>("dati") ?: emptyMap()))
                     "store" -> { store(a, call.argument<String>("pacchetto") ?: TKNOTE); result.success(true) }
                     else -> result.notImplemented()
@@ -43,7 +47,7 @@ object TkCoppia {
     fun nuovo(i: Intent) {
         val m = leggi(i) ?: return
         val c = canale
-        if (c == null) inAttesa = m else c.invokeMethod("arrivato", m)
+        if (c != null && pronto) c.invokeMethod("arrivato", m) else coda.add(m)
     }
 
     fun installata(a: Activity, pacchetto: String) =
@@ -52,7 +56,10 @@ object TkCoppia {
     private fun leggi(i: Intent?): Map<String, Any?>? {
         if (i == null || i.action != QUI) return null
         i.action = null // letto una volta sola, anche se l'attività si ricrea
-        return mapOf("cosa" to i.getStringExtra("cosa"), "cliente" to i.getStringExtra("cliente"))
+        // tutti i campi di testo arrivati: un elenco fisso perde quelli nuovi
+        val m = mutableMapOf<String, Any?>()
+        i.extras?.keySet()?.forEach { k -> i.getStringExtra(k)?.let { m[k] = it } }
+        return m
     }
 
     /** Manda a tk-note: «percorso» (il PDF) diventa un file condiviso solo con tk-note. */
