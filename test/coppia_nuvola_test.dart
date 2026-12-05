@@ -208,6 +208,24 @@ void main() {
         '2 giorni fa');
   });
 
+  test('lo sapevi: dopo 3 giorni, promemoria a 30, poi mai più', () async {
+    final m = _Memoria();
+    const g = 24 * 3600 * 1000;
+    expect(await sapeviDaMostrare(m, altraCe: false, ora: 1000), isFalse);
+    expect(await sapeviDaMostrare(m, altraCe: false, ora: 1000 + 2 * g), isFalse);
+    expect(await sapeviDaMostrare(m, altraCe: true, ora: 1000 + 3 * g), isFalse);
+    expect(await sapeviDaMostrare(m, altraCe: false, ora: 1000 + 3 * g), isTrue);
+    await sapeviChiuso(m, ora: 1000 + 4 * g);
+    expect(await sapeviDaMostrare(m, altraCe: false, ora: 1000 + 20 * g), isFalse);
+    expect(await sapeviDaMostrare(m, altraCe: false, ora: 1000 + 34 * g), isTrue);
+    await sapeviChiuso(m, ora: 1000 + 35 * g);
+    expect(await sapeviDaMostrare(m, altraCe: false, ora: 1000 + 400 * g), isFalse);
+    final m2 = _Memoria();
+    await sapeviDaMostrare(m2, altraCe: false, ora: 1000);
+    await sapeviChiuso(m2, mai: true, ora: 2000);
+    expect(await sapeviDaMostrare(m2, altraCe: false, ora: 1000 + 400 * g), isFalse);
+  });
+
   // Lo stesso formato fra telefono e computer: si legge il campione scritto dal programma Python
   // (tk_coppia_nuvola.py, «--campione») e si scrive quello che legge lui.
   test('campioni fra telefono e computer', () async {

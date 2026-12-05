@@ -144,6 +144,7 @@ class _SchermataHomeState extends State<SchermataHome> {
                     padding: EdgeInsets.fromLTRB(14, 14, 14, spazioFondo(context)),
                     children: [
                       const RiquadroArrivo(),
+                      const RiquadroSapevi(),
                       Row(children: [
                         Expanded(
                             child: _Rapida('Nuovo\ncliente', Icons.person_add_alt_1_rounded, accento,

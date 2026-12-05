@@ -259,3 +259,71 @@ class RiquadroArrivo extends StatelessWidget {
         },
       );
 }
+
+/// In Home: «Lo sapevi che…» se tk-note non c'è da nessuna parte, dopo 3 giorni d'uso (regola in coppia_nuvola.dart).
+class RiquadroSapevi extends StatefulWidget {
+  const RiquadroSapevi({super.key});
+
+  @override
+  State<RiquadroSapevi> createState() => _RiquadroSapeviState();
+}
+
+class _RiquadroSapeviState extends State<RiquadroSapevi> {
+  bool _mostra = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controlla();
+  }
+
+  Future<void> _controlla() async {
+    if (!Coppia.possibile) return;
+    final altraCe = await Coppia.tkNoteInstallata() ||
+        (impostazioni.drive && CoppiaNuvola.presenze(impostazioni).isNotEmpty);
+    final si = await sapeviDaMostrare(impostazioni, altraCe: altraCe);
+    if (mounted && si) setState(() => _mostra = true);
+  }
+
+  Future<void> _chiudi({bool mai = false}) async {
+    await sapeviChiuso(impostazioni, mai: mai);
+    if (mounted) setState(() => _mostra = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_mostra) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CardTk(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.lightbulb_rounded, color: accento),
+            const SizedBox(width: 10),
+            const Expanded(
+                child: Text(
+                    'Lo sapevi che tk-clienti lavora in coppia con tk-note? Il PDF del preventivo finisce da solo '
+                    'nella cartella del cliente e diventa un conto da incassare.',
+                    style: TextStyle(color: navy, fontSize: 13.5, fontWeight: FontWeight.w700))),
+            IconButton(
+                tooltip: 'Chiudi',
+                onPressed: _chiudi,
+                icon: const Icon(Icons.close_rounded, color: grigio500, size: 20)),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: TastoSecondario('Scaricala', Icons.download_rounded, () async {
+              await _chiudi();
+              await Coppia.store();
+            }, colore: accento)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: TastoSecondario('Non mostrarlo più', Icons.visibility_off_rounded, () => _chiudi(mai: true),
+                    colore: grigio500)),
+          ]),
+        ]),
+      ),
+    );
+  }
+}

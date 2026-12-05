@@ -287,3 +287,31 @@ Future<void> ricordaCoppia(MemoriaCoppia m, String chiave, String testo, {int? o
   if (v.length != 2 || v[0].isEmpty) return null;
   return (v[0], int.tryParse(v[1]) ?? 0);
 }
+
+/// «Lo sapevi che…»: in `coppia_sapevi` l'inizio dell'uso (ms), poi «inizio\nchiuso» dopo la prima chiusura, «mai» alla fine.
+const giorniPrimaDelSapevi = 3, giorniPromemoriaSapevi = 30;
+
+/// Se mostrare il riquadro: l'altra app non c'è da nessuna parte ([altraCe] falso), almeno 3 giorni d'uso,
+/// e se è già stato chiuso una volta solo dopo 30 giorni. La prima volta segna l'inizio e non lo mostra.
+Future<bool> sapeviDaMostrare(MemoriaCoppia m, {required bool altraCe, int? ora}) async {
+  final adesso = ora ?? DateTime.now().millisecondsSinceEpoch;
+  final v = m.coppiaLeggi('coppia_sapevi');
+  if (v == 'mai') return false;
+  final p = v.split('\n');
+  final inizio = int.tryParse(p[0]);
+  if (inizio == null) {
+    await m.coppiaScrivi('coppia_sapevi', '$adesso');
+    return false;
+  }
+  if (altraCe || adesso - inizio < giorniPrimaDelSapevi * _giorno) return false;
+  if (p.length < 2) return true;
+  return adesso - (int.tryParse(p[1]) ?? adesso) >= giorniPromemoriaSapevi * _giorno;
+}
+
+/// Chiuso con la X o con «Scaricala»: la prima volta torna dopo 30 giorni, la seconda mai più. [mai] = «Non mostrarlo più».
+Future<void> sapeviChiuso(MemoriaCoppia m, {bool mai = false, int? ora}) {
+  final adesso = ora ?? DateTime.now().millisecondsSinceEpoch;
+  final p = m.coppiaLeggi('coppia_sapevi').split('\n');
+  final inizio = int.tryParse(p[0]) ?? adesso;
+  return m.coppiaScrivi('coppia_sapevi', mai || p.length > 1 ? 'mai' : '$inizio\n$adesso');
+}
