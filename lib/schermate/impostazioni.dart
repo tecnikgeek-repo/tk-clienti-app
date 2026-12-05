@@ -12,6 +12,7 @@ import '../app.dart';
 import '../dati/coppia_nuvola.dart';
 import '../dati/coppia.dart';
 import '../dati/drive.dart';
+import 'cartella_drive.dart';
 import '../dati/file_collegati.dart';
 import '../dati/formati.dart';
 import '../dati/impostazioni.dart';
@@ -92,9 +93,9 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     final si = await conferma(
         context,
         'Collegare Google Drive?',
-        'Clienti, preventivi, listino e intestazione vengono salvati nello spazio riservato alle app del tuo Google Drive '
-            'e restano uguali su tutti i telefoni e i computer collegati allo stesso account. tk-clienti non vede gli altri '
-            'tuoi file.${collegati.isEmpty ? '' : '\n\nI file collegati di clienti e preventivi non serviranno più: restano '
+        'Clienti, preventivi, listino e intestazione vengono salvati in una cartella del tuo Google Drive che crei o '
+            'scegli subito dopo, e restano uguali su tutti i telefoni e i computer collegati allo stesso account. '
+            'tk-clienti non vede gli altri tuoi file.${collegati.isEmpty ? '' : '\n\nI file collegati di clienti e preventivi non serviranno più: restano '
                 'dove sono e potrai sempre importarli o esportarli.'}',
         si: 'Collega',
         pericolo: false);
@@ -104,18 +105,21 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
       // prima si salvano nei file le modifiche in attesa, così il file collegato resta completo
       await sincronia.salvaInAttesa();
       final email = await AccessoGoogle.collega();
-      if (email == null) return;
+      if (email == null || !mounted) return;
+      final scelta = await chiediCartellaAlCollegamento(context, app: 'tk-clienti');
       await impostazioni.impostaDrive(true, account: email);
       for (final d in collegati) {
         await impostazioni.scollega(d);
       }
       regista.cambia(sincronizzaDrive);
-      await regista.subito();
+      await sincronizzaNellaCartella('tk-clienti', scelta,
+          svuota: (d) async => sincroDrive(await getTemporaryDirectory(), d).svuota());
       if (mounted) {
         await _esito(
             Esito(regista.esito == 'Tutto OK',
                 regista.esito == 'Tutto OK'
-                    ? 'Google Drive collegato: i dati sono al sicuro e arrivano anche sugli altri dispositivi con $email.'
+                    ? 'Google Drive collegato: i dati sono al sicuro nella cartella «${nomeCartellaDrive()}» e arrivano '
+                        'anche sugli altri dispositivi con $email.'
                         '${collegati.isEmpty ? '' : ' I file collegati di clienti e preventivi sono stati scollegati.'}'
                     : regista.esito),
             finestra: true);
@@ -148,6 +152,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
       await (cancella ? coppia.svuota() : coppia.togliPresenza());
       await AccessoGoogle.scollega();
       await impostazioni.impostaDrive(false);
+      await impostazioni.impostaDriveCartella('', '');
       await impostazioni.impostaEsitoDrive(0, 0, 0);
       if (mounted) avviso(context, 'Google Drive scollegato');
     } catch (e) {
@@ -179,6 +184,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
         _intestazioneCard('Google Drive', 'Clienti, preventivi, listino e intestazione si sincronizzano da soli.',
             Icons.cloud_done_rounded, accento, occupato),
         if (impostazioni.driveAccount.isNotEmpty) InfoRiga('Account', impostazioni.driveAccount),
+        InfoRiga('Cartella', nomeCartellaDrive()),
         InfoRiga('Stato', regista.inCorso ? 'Sto sincronizzando…' : (regista.esito.isEmpty ? '—' : regista.esito)),
         InfoRiga('Ultima volta', impostazioni.ultimaSync > 0 ? dataOraCoppia(impostazioni.ultimaSync) : '—'),
         InfoRiga(
@@ -193,6 +199,18 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
         ],
         BottoneTk(
             testo: 'Sincronizza adesso', icona: Icons.sync_rounded, onTap: occupato ? null : () => regista.subito()),
+        const SizedBox(height: 8),
+        BottoneTk(
+            testo: 'Scegli la cartella',
+            icona: Icons.folder_open_rounded,
+            chiaro: true,
+            onTap: occupato
+                ? null
+                : () async {
+                    await scegliCartellaDrive(context,
+                        app: 'tk-clienti', svuota: (d) async => sincroDrive(await getTemporaryDirectory(), d).svuota());
+                    if (mounted) setState(() {});
+                  }),
         const SizedBox(height: 8),
         BottoneTk(
             testo: 'Scollega Google Drive',

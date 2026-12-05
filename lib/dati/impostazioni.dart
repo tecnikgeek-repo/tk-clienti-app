@@ -164,6 +164,15 @@ class Impostazioni implements MemoriaSincro, MemoriaCoppia {
 
   /// Email dell'account Google collegato; vuota = Drive non collegato.
   String get driveAccount => _p.getString('drive_account') ?? '';
+
+  /// La cartella scelta nel Drive (id e nome); vuota = lo spazio nascosto riservato alle app.
+  String get driveCartella => _p.getString('drive_cartella') ?? '';
+  String get driveCartellaNome => _p.getString('drive_cartella_nome') ?? '';
+  Future<void> impostaDriveCartella(String id, String nome) async {
+    await _p.setString('drive_cartella', id);
+    await _p.setString('drive_cartella_nome', nome);
+    await salvaDriveLetti(const {}, ''); // nella cartella nuova si riscrive e si rilegge tutto
+  }
   bool get drive => _p.getBool('drive') ?? false;
   int get ultimaSync => _p.getInt('drive_ultima') ?? 0;
   int get altriDispositivi => _p.getInt('drive_altri') ?? 0;
