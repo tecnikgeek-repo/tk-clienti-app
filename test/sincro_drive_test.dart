@@ -258,6 +258,41 @@ void main() {
     expect(nuvola.file.keys.toSet(), {'dati-telefono.json', 'doc-abc'});
   });
 
+  test('legge il file scritto dal programma per computer, e lo rimette uguale', () async {
+    final testo = File('test/campioni/drive-dal-computer.json').readAsStringSync();
+    nuvola.file['clienti-dati-computer.json'] = (testo, DateTime.utc(2026, 12, 5));
+    await a.sync();
+    expect(a.a.clienti.single.nominativo, 'Luca Bianchi');
+    final art = (await a.a.articoloPerCodice('B7'))!;
+    expect(art.descrizione, 'Pastiglie «Brembo»');
+    expect(art.giacenza, 3);
+    expect(await a.a.movimenti(art.id), hasLength(1));
+    final pr = (await a.a.preventivoConRighe(a.a.preventivi.single.id))!;
+    expect(pr.righe.single.articoloId, art.id);
+    expect(a.m.intestazione.ragioneSociale, 'Ricambi Bianchi');
+    final pc = jsonDecode(testo) as Map<String, dynamic>;
+    final mio = await a.s.stato();
+    String ordinato(Object? x) => jsonEncode(_ordina(x));
+    for (final k in ['clienti', 'articoli', 'preventivi', 'movimenti', 'eliminati']) {
+      expect(ordinato(mio[k]), ordinato(pc[k]), reason: k);
+    }
+  });
+
+  test('campione per il programma per computer (con CAMPIONE=percorso)', () async {
+    final dove = Platform.environment['CAMPIONE'];
+    if (dove == null) return;
+    final idC = await a.a.salvaCliente(Cliente(nome: 'Mario', cognome: 'Rossi', telefono: '333 1234567', citta: 'Napoli'));
+    await a.a.salvaArticolo(Articolo(codice: 'A1', descrizione: 'Filtro olio «Bosch»', prezzoListino: 12.5, giacenza: 5));
+    await a.a.movimentaGiacenza((await a.a.articoloPerCodice('A1'))!, -2, 'SCARICO', 'Vendita');
+    await nuovoPreventivo(a.a, idC);
+    final via = await a.a.salvaCliente(Cliente(nome: 'Da', cognome: 'Cancellare'));
+    await a.a.eliminaCliente(a.a.cliente(via)!);
+    await a.m.salvaIntestazione(Intestazione(ragioneSociale: 'Officina Esposito', iban: 'IT00X'));
+    await a.m.salvaCommissione(const ConfigCommissione(percentualeDefault: 5, baseCalcolo: baseTotale));
+    await a.sync();
+    File(dove).writeAsStringSync(nuvola.file['clienti-dati-aaaa.json']!.$1);
+  });
+
   test('chi aggiorna l\'app riceve un uid per ogni cliente, preventivo e movimento', () async {
     final idC = await a.a.salvaCliente(Cliente(nome: 'Ivo'));
     await a.a.db.update('clienti', {'uid': ''}, where: 'id = ?', whereArgs: [idC]);
@@ -266,3 +301,11 @@ void main() {
     expect('${r.single['uid']}', hasLength(32));
   });
 }
+
+/// Chiavi in ordine e numeri interi scritti come decimali (Python e Dart scrivono 3.0 / 3 in modo diverso).
+Object? _ordina(Object? x) => switch (x) {
+      Map m => {for (final k in (m.keys.map((k) => '$k').toList()..sort())) k: _ordina(m[k])},
+      List l => [for (final v in l) _ordina(v)],
+      num n => n.toDouble(),
+      _ => x,
+    };

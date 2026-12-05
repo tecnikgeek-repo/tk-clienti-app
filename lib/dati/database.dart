@@ -9,7 +9,9 @@ const nomeDatabase = 'tk_clienti.db';
 const versioneDatabase = 4;
 
 /// Schema identico a quello creato da Room alla versione 3 (per chi installa da zero), più le aggiunte del 4.
-const _schema = [
+const _schema = [..._schema3, ..._schema4];
+
+const _schema3 = [
   'CREATE TABLE IF NOT EXISTS clienti (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, nome TEXT NOT NULL, '
       'cognome TEXT NOT NULL, telefono TEXT NOT NULL, email TEXT NOT NULL, piva TEXT NOT NULL, '
       'codiceFiscale TEXT NOT NULL, codiceSdi TEXT NOT NULL, pec TEXT NOT NULL, indirizzo TEXT NOT NULL, '
@@ -40,7 +42,6 @@ const _schema = [
       'FOREIGN KEY(articoloId) REFERENCES articoli(id) ON UPDATE NO ACTION ON DELETE CASCADE )',
   'CREATE INDEX IF NOT EXISTS index_movimenti_magazzino_articoloId ON movimenti_magazzino (articoloId)',
   'CREATE INDEX IF NOT EXISTS index_movimenti_magazzino_data ON movimenti_magazzino (data)',
-  ..._schema4,
 ];
 
 /// Aggiunte dello schema 4: codice unico (gli articoli si riconoscono già dal codice) e cancellazioni.
@@ -70,6 +71,10 @@ Future<void> _migra(Database db, int da) async {
     await db.execute('ALTER TABLE preventivi ADD COLUMN commissionePerc REAL NOT NULL DEFAULT -1');
   }
   if (da < 4) {
+    // tutte «IF NOT EXISTS»: crea solo le tabelle che mancassero
+    for (final s in _schema3) {
+      await db.execute(s);
+    }
     for (final s in _schema4) {
       await db.execute(s);
     }
