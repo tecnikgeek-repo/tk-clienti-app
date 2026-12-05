@@ -78,35 +78,34 @@ Future<void> scegliCartellaDrive(BuildContext context,
   avviso(context, errore ?? 'Fatto: i dati ora sono $dove.');
 }
 
-/// Subito dopo «Collega Google Drive» (il permesso per le cartelle c'è già): se su un altro dispositivo la cartella è
-/// già stata scelta la si segue senza chiedere nulla, altrimenti si fa creare o scegliere. Restituisce la cartella
-/// scelta adesso (null = seguita da un altro dispositivo); chiudendo la scelta si resta nello spazio nascosto.
-Future<CartellaDrive?> chiediCartellaAlCollegamento(BuildContext context, {required String app}) async {
-  final gia = await Drive().leggiScelta(app);
-  if (gia != null) {
-    await impostazioni.impostaDriveCartella(gia.id, gia.nome);
-    return null;
-  }
-  if (!context.mounted) return CartellaDrive('', '');
+/// Subito dopo «Collega Google Drive» (il permesso per le cartelle c'è già): la scelta si apre SEMPRE, con già
+/// spuntata la cartella scelta prima (anche da un altro dispositivo), così si conferma o si cambia. Chiudendo la
+/// scelta resta quella di prima (o lo spazio nascosto, se non c'era).
+Future<CartellaDrive> chiediCartellaAlCollegamento(BuildContext context, {required String app}) async {
+  final gia = await Drive().leggiScelta(app) ?? CartellaDrive('', '');
+  await impostazioni.impostaDriveCartella(gia.id, gia.nome);
+  if (!context.mounted) return gia;
   final scelta = await showModalBottomSheet<CartellaDrive>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => _Scelta(app: app),
   );
-  return scelta ?? CartellaDrive('', '');
+  return scelta ?? gia;
 }
 
-/// Dopo il collegamento: la prima sincronizzazione nella cartella appena scelta. Se nello spazio nascosto c'erano già
-/// dati (di prima o di altri dispositivi ancora vecchi), prima si prendono da lì, poi si spostano nella cartella.
-Future<void> sincronizzaNellaCartella(String app, CartellaDrive? scelta,
+/// Dopo il collegamento: la prima sincronizzazione nella cartella scelta. Se si è cambiato posto e in quello di prima
+/// c'erano già dati (di prima o di altri dispositivi), prima si prendono da lì, poi si spostano nella cartella nuova.
+Future<void> sincronizzaNellaCartella(String app, CartellaDrive scelta,
     {required Future<void> Function(Drive prima) svuota}) async {
-  if (scelta == null || scelta.id.isEmpty) {
-    if (scelta != null) await Drive().scriviScelta(app, scelta);
+  final prima = impostazioni.driveCartella, primaNome = impostazioni.driveCartellaNome;
+  Drive posto(String id) => Drive(cartella: id.isEmpty ? null : id, perCartelle: id.isNotEmpty);
+  if (scelta.id == prima) {
+    await Drive().scriviScelta(app, scelta);
     await regista.subito();
     return;
   }
-  final vecchi = (await Drive().elenco()).isNotEmpty;
+  final vecchi = (await posto(prima).elenco()).isNotEmpty;
   if (vecchi) {
     await regista.subito();
     if (regista.esito != 'Tutto OK') return;
@@ -116,10 +115,10 @@ Future<void> sincronizzaNellaCartella(String app, CartellaDrive? scelta,
   await regista.subito();
   if (!vecchi) return;
   if (regista.esito == 'Tutto OK') {
-    await svuota(Drive());
+    await svuota(posto(prima));
   } else {
-    await Drive().scriviScelta(app, CartellaDrive('', ''));
-    await impostazioni.impostaDriveCartella('', '');
+    await Drive().scriviScelta(app, CartellaDrive(prima, primaNome));
+    await impostazioni.impostaDriveCartella(prima, primaNome);
   }
 }
 
