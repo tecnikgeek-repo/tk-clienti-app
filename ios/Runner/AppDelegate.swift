@@ -25,7 +25,8 @@ enum TkCoppia {
   static let idStoreLa = "6842535582"
   static let massimo = 20 * 1024 * 1024
   static var canale: FlutterMethodChannel?
-  static var inAttesa: [String: Any]?
+  /// Arrivati prima che l'app fosse pronta: in fila, mai uno al posto dell'altro.
+  static var coda: [[String: Any]] = []
   static var pronto = false
 
   static func registra(_ messenger: FlutterBinaryMessenger) {
@@ -36,8 +37,8 @@ enum TkCoppia {
       case "installata":
         result(installata())
       case "iniziale":
-        result(inAttesa)
-        inAttesa = nil
+        result(coda)
+        coda = []
         pronto = true
       case "manda", "apri":
         manda(arg["dati"] as? [String: Any] ?? [:], result)
@@ -56,34 +57,42 @@ enum TkCoppia {
     return UIApplication.shared.canOpenURL(u)
   }
 
-  private static func ricerca(_ per: String) -> [String: Any] {
+  private static func ricerca(_ conto: String? = nil) -> [String: Any] {
     var q: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "tk-coppia",
-      kSecAttrAccount as String: "per-\(per)",
     ]
+    if let conto { q[kSecAttrAccount as String] = conto }
     if let g = Bundle.main.object(forInfoDictionaryKey: "TkCoppiaPortachiavi") as? String {
       q[kSecAttrAccessGroup as String] = g
     }
     return q
   }
 
-  private static func scrivi(_ d: Data, per: String) -> Bool {
-    SecItemDelete(ricerca(per) as CFDictionary)
-    var q = ricerca(per)
+  /// Ogni messaggio ha il suo posto («per-<app>-<codice>»): due messaggi di fila non si sovrascrivono.
+  private static func scrivi(_ d: Data, conto: String) -> Bool {
+    var q = ricerca(conto)
     q[kSecValueData as String] = d
     q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
   }
 
-  /// Letto una volta sola: dopo la lettura si cancella.
-  private static func prendi(_ per: String) -> Data? {
-    var q = ricerca(per)
+  /// Tutti i messaggi per [per], dal più vecchio; letti una volta sola: dopo la lettura si cancellano.
+  private static func prendiTutti(_ per: String) -> [Data] {
+    var q = ricerca()
+    q[kSecMatchLimit as String] = kSecMatchLimitAll
+    q[kSecReturnAttributes as String] = true
     q[kSecReturnData as String] = true
     var r: CFTypeRef?
-    let esito = SecItemCopyMatching(q as CFDictionary, &r)
-    SecItemDelete(ricerca(per) as CFDictionary)
-    return esito == errSecSuccess ? r as? Data : nil
+    guard SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess, let elementi = r as? [[String: Any]] else {
+      return []
+    }
+    let miei = elementi.filter { ($0[kSecAttrAccount as String] as? String)?.hasPrefix("per-\(per)") == true }
+      .sorted { ($0[kSecAttrCreationDate as String] as? Date ?? .distantPast) < ($1[kSecAttrCreationDate as String] as? Date ?? .distantPast) }
+    for e in miei {
+      if let c = e[kSecAttrAccount as String] as? String { SecItemDelete(ricerca(c) as CFDictionary) }
+    }
+    return miei.compactMap { $0[kSecValueData as String] as? Data }
   }
 
   /// Manda all'altra app: «percorso» (il PDF) viaggia dentro il portachiavi.
@@ -98,24 +107,28 @@ enum TkCoppia {
       }
       pacco["file"] = d.base64EncodedString()
     }
-    guard let json = try? JSONSerialization.data(withJSONObject: pacco), scrivi(json, per: la),
+    let conto = "per-\(la)-\(UUID().uuidString)"
+    guard let json = try? JSONSerialization.data(withJSONObject: pacco), scrivi(json, conto: conto),
       let u = URL(string: "\(la)://coppia")
     else {
       result(false)
       return
     }
     UIApplication.shared.open(u, options: [:]) { ok in
-      if !ok { SecItemDelete(ricerca(la) as CFDictionary) }
+      if !ok { SecItemDelete(ricerca(conto) as CFDictionary) }
       result(ok)
     }
   }
 
   /// Arrivato «<qui>://coppia»: i dati lasciati dall'altra app (all'avvio o con l'app già aperta).
   static func apri(_ contesti: Set<UIOpenURLContext>) {
-    guard contesti.contains(where: { $0.url.scheme == qui && $0.url.host == "coppia" }),
-      let d = prendi(qui),
-      let pacco = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
-    else { return }
+    guard contesti.contains(where: { $0.url.scheme == qui && $0.url.host == "coppia" }) else { return }
+    for d in prendiTutti(qui) {
+      if let pacco = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { consegna(pacco) }
+    }
+  }
+
+  private static func consegna(_ pacco: [String: Any]) {
     var m: [String: Any] = (pacco["dati"] as? [String: String]) ?? [:]
     if let b = pacco["file"] as? String {
       let cartella = FileManager.default.temporaryDirectory.appendingPathComponent("da-\(la)")
@@ -129,6 +142,6 @@ enum TkCoppia {
         m["errore"] = "file"
       }
     }
-    if pronto, let c = canale { c.invokeMethod("arrivato", arguments: m) } else { inAttesa = m }
+    if pronto, let c = canale { c.invokeMethod("arrivato", arguments: m) } else { coda.append(m) }
   }
 }

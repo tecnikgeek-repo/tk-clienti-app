@@ -94,8 +94,11 @@ class Coppia {
       if (c.method == 'arrivato' && c.arguments is Map) arrivo(Map<String, dynamic>.from(c.arguments as Map));
     });
     try {
-      final m = await _canale.invokeMethod<Map>('iniziale');
-      if (m != null) arrivo(Map<String, dynamic>.from(m));
+      // tutti quelli arrivati prima che l'app fosse pronta, in ordine (le versioni vecchie ne davano uno solo)
+      final x = await _canale.invokeMethod<Object?>('iniziale');
+      for (final m in x is List ? x : [x]) {
+        if (m is Map) arrivo(Map<String, dynamic>.from(m));
+      }
     } catch (_) {}
   }
 
