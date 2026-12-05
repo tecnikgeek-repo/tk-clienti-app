@@ -37,7 +37,8 @@ void main() {
     }
     // ignore: avoid_print
     print('PROVA pdf=$esito percorso=${f.path}');
-    await Future<void>.delayed(const Duration(seconds: 8));
+    // il conto parte mentre tk-note si sta ancora avviando: prima si perdeva
+    await Future<void>.delayed(const Duration(seconds: 2));
     expect(esito, 'true');
   });
 

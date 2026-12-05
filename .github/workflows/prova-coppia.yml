@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: tecnikgeek-repo/tk-note-app
+          ref: prova-coppia
           path: tk-note-app
       - uses: actions/setup-java@v4
         with:
