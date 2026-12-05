@@ -53,6 +53,7 @@ Future<void> sincronizzaDrive() async {
   await seguiCartella();
   final s = sincroDrive(await getTemporaryDirectory());
   await s.esegui();
+  await unisciDoppioniCoppia(archivio);
   await (await coppiaNuvola(s.nuvola as Drive)).giro((m) => arrivoDaNuvola(archivio, impostazioni, m), rubrica: rubricaTkClienti(archivio));
   await impostazioni.impostaEsitoDrive(
       DateTime.now().millisecondsSinceEpoch, s.altri, s.ultimoAltri?.millisecondsSinceEpoch ?? 0);

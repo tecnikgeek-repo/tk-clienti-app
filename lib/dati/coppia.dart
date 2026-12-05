@@ -61,6 +61,7 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
   final trovato = trovaClienteDaCoppia(a, x);
   if (trovato == null) {
     return a.salvaCliente(Cliente(
+        uid: _uidDa(a, x.uid),
         nome: x.nome.isEmpty ? 'Cliente' : x.nome,
         telefono: x.telefono,
         email: x.email,
@@ -68,6 +69,29 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
         rifNote: x.uid));
   }
   return _completaCliente(a, trovato, x);
+}
+
+/// Il codice del cliente nuovo = quello della cartella di tk-note: se due dispositivi ricevono lo stesso cliente
+/// insieme, creano lo stesso record e la sincronizzazione lo fonde (prima nascevano due clienti uguali).
+String _uidDa(Archivio a, String uid) =>
+    uid.isEmpty || a.clienti.any((c) => c.uid == uid) || a.eliminati.containsKey(uid) ? '' : uid;
+
+/// I doppioni nati prima della 3.6.6, quando due dispositivi ricevevano lo stesso cliente da tk-note insieme: dei
+/// clienti legati alla stessa cartella resta quello col codice della cartella, poi quello con preventivi, poi il
+/// codice più piccolo (la stessa scelta su tutti i dispositivi); gli altri si tolgono, se non hanno preventivi.
+Future<void> unisciDoppioniCoppia(Archivio a) async {
+  final gruppi = <String, List<Cliente>>{};
+  for (final c in a.clienti) {
+    if (c.rifNote.isNotEmpty) (gruppi[c.rifNote] ??= []).add(c);
+  }
+  for (final e in gruppi.entries) {
+    if (e.value.length < 2) continue;
+    String chiave(Cliente c) => '${c.uid == e.key ? 0 : 1}${a.preventiviDi(c.id).isEmpty ? 1 : 0}${c.uid}';
+    final l = e.value..sort((x, y) => chiave(x).compareTo(chiave(y)));
+    for (final c in l.skip(1)) {
+      await a.eliminaCliente(c);
+    }
+  }
 }
 
 /// Il cliente se c'è già (stesse regole di [clienteDaCoppia]), senza crearlo.
