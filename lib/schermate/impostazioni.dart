@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
+import '../dati/coppia_nuvola.dart';
 import '../dati/coppia.dart';
 import '../dati/drive.dart';
 import '../dati/file_collegati.dart';
@@ -179,12 +180,12 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
             Icons.cloud_done_rounded, accento, occupato),
         if (impostazioni.driveAccount.isNotEmpty) InfoRiga('Account', impostazioni.driveAccount),
         InfoRiga('Stato', regista.inCorso ? 'Sto sincronizzando…' : (regista.esito.isEmpty ? '—' : regista.esito)),
-        InfoRiga('Ultima volta', impostazioni.ultimaSync > 0 ? dataOra(impostazioni.ultimaSync) : '—'),
+        InfoRiga('Ultima volta', impostazioni.ultimaSync > 0 ? dataOraCoppia(impostazioni.ultimaSync) : '—'),
         InfoRiga(
             'Altri dispositivi',
             altri == 0
                 ? 'nessuno: collega gli altri con la stessa email'
-                : '$altri${impostazioni.ultimoAltri > 0 ? ', ultimo invio ${dataOra(impostazioni.ultimoAltri)}' : ''}'),
+                : '$altri${impostazioni.ultimoAltri > 0 ? ', ultimo invio ${dataOraCoppia(impostazioni.ultimoAltri)}' : ''}'),
         const SizedBox(height: 8),
         if (regista.esito.startsWith('Ricollega')) ...[
           BottoneTk(testo: 'Ricollega Google Drive', icona: Icons.login_rounded, onTap: occupato ? null : _collegaDrive),
@@ -193,11 +194,16 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
         BottoneTk(
             testo: 'Sincronizza adesso', icona: Icons.sync_rounded, onTap: occupato ? null : () => regista.subito()),
         const SizedBox(height: 8),
-        TastoSecondario('Scollega Google Drive', Icons.link_off_rounded,
-            occupato ? null : () => _scollegaDrive(cancella: false)),
-        TextButton(
-          onPressed: occupato ? null : () => _scollegaDrive(cancella: true),
-          child: const Text('Scollega e cancella i dati su Google Drive', style: TextStyle(color: rosso)),
+        BottoneTk(
+            testo: 'Scollega Google Drive',
+            icona: Icons.link_off_rounded,
+            chiaro: true,
+            onTap: occupato ? null : () => _scollegaDrive(cancella: false)),
+        Center(
+          child: TextButton(
+            onPressed: occupato ? null : () => _scollegaDrive(cancella: true),
+            child: const Text('Scollega e cancella i dati su Google Drive', style: TextStyle(color: rosso)),
+          ),
         ),
       ]),
     );

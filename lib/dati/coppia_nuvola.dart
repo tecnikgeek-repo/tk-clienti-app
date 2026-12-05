@@ -90,6 +90,15 @@ String quandoFa(int ms, int ora) {
   return giorni <= 0 ? 'oggi' : giorni == 1 ? 'ieri' : '$giorni giorni fa';
 }
 
+const _mesiCoppia = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+
+/// «5 dic 2026, 20:49»: la stessa data nelle card «Google Drive» e «In coppia» di tutte le app.
+String dataOraCoppia(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  String due(int n) => n.toString().padLeft(2, '0');
+  return '${d.day} ${_mesiCoppia[d.month - 1]} ${d.year}, ${due(d.hour)}:${due(d.minute)}';
+}
+
 /// «PC ufficio (oggi), iPhone (3 giorni fa)».
 String descriviPresenze(List<Presenza> p, int ora) =>
     p.map((x) => '${x.nome.isEmpty ? x.piattaforma : x.nome} (${quandoFa(x.quando, ora)})').join(', ');
@@ -119,9 +128,16 @@ class CoppiaNuvola {
   /// Le presenze dell'altra app negli ultimi 60 giorni, dalla più recente (senza chiedere a Internet).
   static List<Presenza> presenze(MemoriaCoppia m, {int? ora}) {
     final adesso = ora ?? DateTime.now().millisecondsSinceEpoch;
+    // l'altra app su questo stesso dispositivo non è «altrove» (stesso nome e stessa piattaforma)
+    List<String>? io;
+    try {
+      final j = jsonDecode(m.coppiaLeggi('coppia_presenza').split('\n').first);
+      if (j is List && j.length >= 2) io = ['${j[0]}', '${j[1]}'];
+    } catch (_) {}
     final out = <Presenza>[];
     for (final v in _mappa(m.coppiaLeggi('coppia_altre')).values) {
       final p = v is Map ? Presenza.da(v['p']) : null;
+      if (p != null && io != null && p.nome == io[0] && p.piattaforma == io[1]) continue;
       if (p != null && adesso - p.quando <= giorniPresenza * _giorno) out.add(p);
     }
     return out..sort((a, b) => b.quando.compareTo(a.quando));
