@@ -171,7 +171,10 @@ class CardInCoppia extends StatelessWidget {
           final card = CardTk(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const TitoloCard('In coppia con tk-note', icona: Icons.swap_horiz_rounded),
-              const Text('Il PDF del preventivo va nella cartella del cliente in tk-note e diventa un conto da incassare.', style: grigio),
+              const Text(
+                  'Il PDF del preventivo va nella cartella del cliente in tk-note e diventa un conto da incassare. '
+                  'I clienti creati in una compaiono da soli anche nell\'altra, con Google Drive collegato alla stessa email.',
+                  style: grigio),
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,

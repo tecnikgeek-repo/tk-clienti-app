@@ -4,6 +4,8 @@
 //
 // - presenza-<app>-<dispositivo>.json: chi c'è e dove (app, versione, piattaforma, nome del dispositivo, quando).
 // - coppia-<app destinataria>-<id>.json, col PDF accanto (.pdf): un messaggio da eseguire una volta sola.
+// - coppia-rubrica-<app>.json: i clienti di quell'app (uno per app, lo scrivono tutti i suoi dispositivi), così
+//   compaiono da soli anche nell'altra; «visti» = i clienti dell'altra app già passati di qui.
 //
 // Ogni app cancella solo i file suoi: la sua presenza e i messaggi indirizzati a lei. Un messaggio lo prende chi
 // riesce a cancellarne il file: se lo stanno leggendo due dispositivi insieme, uno solo lo esegue.
@@ -43,6 +45,30 @@ String altraApp(String app) => app == 'tk-clienti' ? 'tk-note' : 'tk-clienti';
 String nuovoIdMessaggio() {
   final r = Random.secure();
   return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+}
+
+/// I campi di un cliente nella rubrica e nei messaggi: uid (qui), rif (nell'altra app, se si sa) e i contatti.
+const campiRubrica = ['uid', 'rif', 'nome', 'telefono', 'email', 'indirizzo'];
+
+/// Impronta corta di un testo (FNV-1a 32 bit), per sapere se la rubrica è cambiata.
+String improntaCoppia(String testo) {
+  var h = 0x811c9dc5;
+  for (final b in utf8.encode(testo)) {
+    h = ((h ^ b) * 0x01000193) & 0xffffffff;
+  }
+  return h.toRadixString(16).padLeft(8, '0');
+}
+
+/// La rubrica di un'app per il giro: i suoi clienti e cosa fare con quelli dell'altra.
+class RubricaCoppia {
+  RubricaCoppia({required this.mia, required this.arriva});
+
+  /// I miei clienti, con i [campiRubrica].
+  final List<Map<String, String>> Function() mia;
+
+  /// Un cliente dell'altra app. [nuovo] = mai visto qui: si crea se manca. Già visto: si collega e si completa
+  /// solo se c'è ancora (se l'utente l'ha cancellato qui non torna).
+  final Future<void> Function(Map<String, String> cliente, {required bool nuovo}) arriva;
 }
 
 class Presenza {
@@ -124,6 +150,7 @@ class CoppiaNuvola {
 
   String get altra => altraApp(app);
   String get _miaPresenza => 'presenza-$app-$dispositivo.json';
+  String get _miaRubrica => 'coppia-rubrica-$app.json';
 
   /// Le presenze dell'altra app negli ultimi 60 giorni, dalla più recente (senza chiedere a Internet).
   static List<Presenza> presenze(MemoriaCoppia m, {int? ora}) {
@@ -164,7 +191,8 @@ class CoppiaNuvola {
   /// A ogni sincronizzazione: la mia presenza, quelle dell'altra app e i messaggi arrivati.
   /// [esegui] riceve il messaggio (col «percorso» del PDF scaricato, se c'è) e gestisce da sé i suoi errori.
   /// Restituisce quanti messaggi sono stati eseguiti.
-  Future<int> giro(Future<void> Function(Map<String, String> m) esegui) async {
+  /// Con [rubrica] i clienti delle due app si scambiano da soli.
+  Future<int> giro(Future<void> Function(Map<String, String> m) esegui, {RubricaCoppia? rubrica}) async {
     final files = await casella.elencoCoppia();
     final adesso = ora();
     int t(FileCoppia f) => f.cambiato.millisecondsSinceEpoch;
@@ -255,7 +283,64 @@ class CoppiaNuvola {
     for (final f in pdf.values) {
       if (adesso - t(f) > _giorno) await casella.eliminaCoppia(f);
     }
+
+    // 4. la rubrica: i clienti dell'altra app compaiono qui, i miei là
+    if (rubrica != null) await _rubrica(files, rubrica);
     return eseguiti;
+  }
+
+  Future<void> _rubrica(List<FileCoppia> files, RubricaCoppia r) async {
+    int t(FileCoppia f) => f.cambiato.millisecondsSinceEpoch;
+    final visti = _elenco(memoria.coppiaLeggi('coppia_rubrica_visti')).toSet();
+    // i «visti» degli altri miei dispositivi
+    final mio = files.where((f) => f.nome == _miaRubrica).firstOrNull;
+    if (mio != null && '${t(mio)}' != memoria.coppiaLeggi('coppia_rubrica_mia_t')) {
+      try {
+        final j = jsonDecode(utf8.decode(await casella.leggiCoppia(mio)));
+        if (j is Map && j['visti'] is List) visti.addAll([for (final x in j['visti'] as List) '$x']);
+        await memoria.coppiaScrivi('coppia_rubrica_mia_t', '${t(mio)}');
+      } catch (_) {}
+    }
+    // i clienti dell'altra app (solo se il file è cambiato)
+    final sua = files.where((f) => f.nome == 'coppia-rubrica-$altra.json').firstOrNull;
+    if (sua != null && '${t(sua)}' != memoria.coppiaLeggi('coppia_rubrica_sua_t')) {
+      var tutto = true;
+      try {
+        final j = jsonDecode(utf8.decode(await casella.leggiCoppia(sua)));
+        final clienti = j is Map && '${j['formato']}' == '1' && j['clienti'] is List ? j['clienti'] as List : const [];
+        for (final c in clienti) {
+          if (c is! Map) continue;
+          final m = {for (final k in campiRubrica) k: '${c[k] ?? ''}'.trim()};
+          final uid = m['uid']!;
+          if (uid.isEmpty) continue;
+          try {
+            await r.arriva(m, nuovo: !visti.contains(uid));
+            visti.add(uid);
+          } catch (_) {
+            tutto = false;
+          }
+        }
+      } catch (_) {
+        tutto = false;
+      }
+      if (tutto) await memoria.coppiaScrivi('coppia_rubrica_sua_t', '${t(sua)}');
+    }
+    final elencoVisti = visti.toList()..sort();
+    await memoria.coppiaScrivi('coppia_rubrica_visti', jsonEncode(elencoVisti));
+    // la mia rubrica: si riscrive solo se è cambiata
+    final contenuto = jsonEncode({
+      'formato': 1,
+      'app': app,
+      'clienti': [
+        for (final c in r.mia()) {for (final k in campiRubrica) k: c[k] ?? ''}
+      ],
+      'visti': elencoVisti,
+    });
+    final firma = improntaCoppia(contenuto);
+    if (mio == null || memoria.coppiaLeggi('coppia_rubrica_firma') != firma) {
+      await casella.caricaCoppia(_miaRubrica, utf8.encode(contenuto), esistente: mio);
+      await memoria.coppiaScrivi('coppia_rubrica_firma', firma);
+    }
   }
 
   /// Manda un messaggio all'altra app su un altro dispositivo; [pdf] viaggia accanto. Restituisce l'id.
@@ -288,9 +373,12 @@ class CoppiaNuvola {
   /// «Scollega e cancella»: tutti i file della coppia che sono di questa app.
   Future<void> svuota() async {
     for (final f in await casella.elencoCoppia()) {
-      if (f.nome.startsWith('presenza-$app-') || f.nome.startsWith('coppia-$app-')) await casella.eliminaCoppia(f);
+      if (f.nome.startsWith('presenza-$app-') || f.nome.startsWith('coppia-$app-') || f.nome == _miaRubrica) {
+        await casella.eliminaCoppia(f);
+      }
     }
     await memoria.coppiaScrivi('coppia_presenza', '');
+    await memoria.coppiaScrivi('coppia_rubrica_firma', '');
   }
 }
 

@@ -32,8 +32,18 @@ class ClienteCoppia {
   factory ClienteCoppia.daCliente(Cliente c) => ClienteCoppia(
       uid: c.uid, rif: c.rifNote, nome: c.nominativo, telefono: c.telefono, email: c.email, indirizzo: c.indirizzoCompleto);
 
-  String get json => jsonEncode(
-      {'uid': uid, 'rif': rif, 'nome': nome, 'telefono': telefono, 'email': email, 'indirizzo': indirizzo});
+  factory ClienteCoppia.daMappa(Map<String, String> m) => ClienteCoppia(
+      uid: m['uid'] ?? '',
+      rif: m['rif'] ?? '',
+      nome: m['nome'] ?? '',
+      telefono: m['telefono'] ?? '',
+      email: m['email'] ?? '',
+      indirizzo: m['indirizzo'] ?? '');
+
+  Map<String, String> get mappa =>
+      {'uid': uid, 'rif': rif, 'nome': nome, 'telefono': telefono, 'email': email, 'indirizzo': indirizzo};
+
+  String get json => jsonEncode(mappa);
 }
 
 String _normale(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -48,6 +58,20 @@ String _cifre(String s) {
 /// stesso telefono, altrimenti uno nuovo. Il legame con la cartella si ricorda. I contatti che mancano si
 /// completano, quelli scritti qui non si toccano. Restituisce l'id.
 Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
+  final trovato = trovaClienteDaCoppia(a, x);
+  if (trovato == null) {
+    return a.salvaCliente(Cliente(
+        nome: x.nome.isEmpty ? 'Cliente' : x.nome,
+        telefono: x.telefono,
+        email: x.email,
+        indirizzo: x.indirizzo,
+        rifNote: x.uid));
+  }
+  return _completaCliente(a, trovato, x);
+}
+
+/// Il cliente se c'è già (stesse regole di [clienteDaCoppia]), senza crearlo.
+Cliente? trovaClienteDaCoppia(Archivio a, ClienteCoppia x) {
   final nome = _normale(x.nome), tel = _cifre(x.telefono);
   Cliente? trovato;
   if (x.rif.isNotEmpty) trovato = a.clienti.where((c) => c.uid == x.rif).firstOrNull;
@@ -58,14 +82,10 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
         .firstOrNull;
   }
   if (trovato == null && tel.length >= 6) trovato = a.clienti.where((c) => _cifre(c.telefono) == tel).firstOrNull;
-  if (trovato == null) {
-    return a.salvaCliente(Cliente(
-        nome: x.nome.isEmpty ? 'Cliente' : x.nome,
-        telefono: x.telefono,
-        email: x.email,
-        indirizzo: x.indirizzo,
-        rifNote: x.uid));
-  }
+  return trovato;
+}
+
+Future<int> _completaCliente(Archivio a, Cliente trovato, ClienteCoppia x) async {
   var cambiato = false;
   if (x.uid.isNotEmpty && trovato.rifNote != x.uid) {
     trovato.rifNote = x.uid;
@@ -85,6 +105,19 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
   }
   return cambiato ? a.salvaCliente(trovato) : trovato.id;
 }
+
+/// La rubrica di tk-clienti per il giro nello spazio Google: i clienti vanno in tk-note come cartelle, le cartelle
+/// dei clienti di tk-note diventano clienti qui (quelli cancellati qui non tornano).
+RubricaCoppia rubricaTkClienti(Archivio a) => RubricaCoppia(
+      mia: () => [
+        for (final c in a.clienti)
+          if (c.uid.isNotEmpty) ClienteCoppia.daCliente(c).mappa
+      ],
+      arriva: (m, {required nuovo}) async {
+        final x = ClienteCoppia.daMappa(m);
+        if (nuovo || trovaClienteDaCoppia(a, x) != null) await clienteDaCoppia(a, x);
+      },
+    );
 
 /// Arrivato da tk-note su un altro dispositivo, mentre qui si sincronizzava: il cliente si prepara subito,
 /// il riquadro in Home dice cosa è arrivato e lo apre. Mai in silenzio, anche se qualcosa non va.

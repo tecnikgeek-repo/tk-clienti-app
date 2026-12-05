@@ -270,4 +270,61 @@ void main() {
       ..writeAsStringSync(const JsonEncoder.withIndent('  ')
           .convert({'presenza': leggi('presenza-tk-clienti-'), 'messaggio': leggi('coppia-tk-note-')}));
   });
+
+  test('rubrica: i clienti passano da soli, si legano e quelli cancellati non tornano', () async {
+    final s = _Spazio();
+    final mc = _Memoria(), mn = _Memoria();
+    // tk-clienti ha Mario, tk-note ha la cartella di Anna
+    final clienti = <Map<String, String>>[
+      {'uid': 'c1', 'rif': '', 'nome': 'Mario Rossi', 'telefono': '333', 'email': '', 'indirizzo': ''}
+    ];
+    final cartelle = <Map<String, String>>[
+      {'uid': 'n1', 'rif': '', 'nome': 'Anna Bianchi', 'telefono': '', 'email': '', 'indirizzo': 'Via Roma 1'}
+    ];
+    // come fanno le app: prima il legame (rif/uid), poi crea solo se è nuovo
+    RubricaCoppia rubrica(List<Map<String, String>> mie) => RubricaCoppia(
+          mia: () => mie,
+          arriva: (x, {required nuovo}) async {
+            final c = mie.where((m) => m['uid'] == x['rif'] || m['rif'] == x['uid']).firstOrNull;
+            if (c != null) {
+              c['rif'] = x['uid']!;
+            } else if (nuovo) {
+              mie.add({...x, 'uid': 'nuovo-${x['uid']}', 'rif': x['uid']!});
+            }
+          },
+        );
+    Future<void> giro(String app) async {
+      s.ora += 60000;
+      await _disp(s, app == 'tk-clienti' ? mc : mn, app, app, app)
+          .giro((_) async {}, rubrica: rubrica(app == 'tk-clienti' ? clienti : cartelle));
+    }
+
+    await giro('tk-clienti');
+    await giro('tk-note');
+    await giro('tk-clienti');
+    await giro('tk-note');
+    expect(cartelle.map((c) => c['nome']), ['Anna Bianchi', 'Mario Rossi']);
+    expect(clienti.map((c) => c['nome']), ['Mario Rossi', 'Anna Bianchi']);
+    expect(clienti.last['indirizzo'], 'Via Roma 1');
+    // legati nei due sensi: niente doppioni ai giri dopo
+    expect(cartelle.last['rif'], 'c1');
+    expect(clienti.first['rif'], 'nuovo-c1');
+    await giro('tk-clienti');
+    await giro('tk-note');
+    expect(cartelle.length, 2);
+    expect(clienti.length, 2);
+    // Anna cancellata in tk-clienti: non torna, anche se tk-note ce l'ha ancora
+    clienti.removeLast();
+    await giro('tk-clienti');
+    cartelle.first['telefono'] = '081';
+    await giro('tk-note');
+    await giro('tk-clienti');
+    expect(clienti.map((c) => c['nome']), ['Mario Rossi']);
+    // un altro telefono con tk-clienti: impara i «visti» dal file comune, Anna non torna nemmeno lì
+    s.ora += 60000;
+    await _disp(s, _Memoria(), 'tk-clienti', 'altro', 'altro').giro((_) async {}, rubrica: rubrica(clienti));
+    expect(clienti.map((c) => c['nome']), ['Mario Rossi']);
+    expect(s.nomi.where((n) => n.startsWith('coppia-rubrica-')).toSet(),
+        {'coppia-rubrica-tk-clienti.json', 'coppia-rubrica-tk-note.json'});
+  });
 }
