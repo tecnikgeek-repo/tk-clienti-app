@@ -1,0 +1,68 @@
+name: Prova coppia
+
+# Prova vera di tk-clienti + tk-note su un telefono Android finto (emulatore): si installa tk-note, tk-clienti le
+# manda il PDF di un preventivo e alla fine si guarda cosa è arrivato (file di tk-note, registro, foto dello schermo).
+# Solo sul ramo prova-coppia o a mano: non pubblica niente.
+
+on:
+  push:
+    branches: [prova-coppia]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: tecnikgeek-repo/tk-note-app
+          path: tk-note-app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - name: KVM per l'emulatore
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: tk-note (debug, x86_64)
+        working-directory: tk-note-app
+        run: |
+          flutter pub get
+          flutter build apk --debug --target-platform android-x64
+      - run: flutter pub get
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -r tk-note-app/build/app/outputs/flutter-apk/app-debug.apk
+            adb logcat -c
+            flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee prova.txt || true
+            sleep 10
+            mkdir -p esito
+            adb exec-out screencap -p > esito/schermo.png || true
+            adb logcat -d > esito/logcat.txt || true
+            adb shell run-as it.pietrodefilippis.tknote find . -maxdepth 4 > esito/file-tknote.txt 2>&1 || true
+            grep -E "PROVA|FileProvider|TkCoppia|AndroidRuntime|Exception|tknote" esito/logcat.txt | tail -80 || true
+            cp prova.txt esito/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: esito-coppia
+          path: esito/
+          retention-days: 7
