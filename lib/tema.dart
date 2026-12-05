@@ -252,3 +252,32 @@ class TastoSecondario extends StatelessWidget {
         ),
       );
 }
+
+
+/// Calendario come nei programmi per computer (CalendarioTk): giorno scelto pieno nel colore, oggi cerchiato,
+/// testata grigia in maiuscolo. Per le finestre di scelta della data: `Theme(data: temaCalendario(context), …)`.
+ThemeData temaCalendario(BuildContext context) {
+  final t = Theme.of(context);
+  final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+  return t.copyWith(
+    colorScheme: t.colorScheme.copyWith(primary: accento, onPrimary: Colors.white),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      headerBackgroundColor: navy,
+      headerForegroundColor: Colors.white,
+      dayShape: WidgetStatePropertyAll(forma),
+      dayStyle: const TextStyle(fontWeight: FontWeight.w700),
+      weekdayStyle: const TextStyle(color: grigio400, fontSize: 11, fontWeight: FontWeight.w800),
+      todayBorder: const BorderSide(color: accento, width: 1.6),
+      todayForegroundColor: const WidgetStatePropertyAll(accentoScuro),
+      todayBackgroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? accento : accentoChiaro),
+      dayBackgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? accento : null),
+      dayForegroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : navy),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      confirmButtonStyle: TextButton.styleFrom(foregroundColor: accentoScuro, textStyle: const TextStyle(fontWeight: FontWeight.w800)),
+      cancelButtonStyle: TextButton.styleFrom(foregroundColor: grigio500, textStyle: const TextStyle(fontWeight: FontWeight.w700)),
+    ),
+  );
+}

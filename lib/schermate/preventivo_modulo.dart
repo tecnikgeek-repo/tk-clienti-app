@@ -103,6 +103,7 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
       initialDate: d,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      builder: (context, figlio) => Theme(data: temaCalendario(context), child: figlio!),
     );
     if (scelta != null) {
       // tiene l'ora del preventivo, cambia solo il giorno
