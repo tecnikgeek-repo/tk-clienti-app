@@ -112,5 +112,14 @@ void main() {
     await _scatta(t, const SchermataPreventivi(), 'preventivi');
     await _scatta(t, const SchermataAndamento(), 'andamento', alto: 1900);
     await _scatta(t, const SchermataImpostazioni(), 'impostazioni', alto: 3600);
+    // con Google Drive collegato: stato della sincronizzazione, clienti e preventivi diventano Importa / Esporta
+    await t.runAsync(() async {
+      await impostazioni.impostaDrive(true, account: 'officina.esposito@gmail.com');
+      await impostazioni.impostaEsitoDrive(DateTime.now().millisecondsSinceEpoch, 1,
+          DateTime.now().subtract(const Duration(minutes: 3)).millisecondsSinceEpoch);
+    });
+    regista.esito = 'Tutto OK';
+    await _scatta(t, const SchermataImpostazioni(), 'impostazioni-drive', alto: 3000);
+    await t.runAsync(() => impostazioni.impostaDrive(false));
   });
 }
