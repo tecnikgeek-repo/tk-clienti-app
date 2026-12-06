@@ -115,7 +115,7 @@ class AppClienti extends StatelessWidget {
         builder: (_, figlio) => GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-          child: figlio,
+          child: ColonnaTablet(child: figlio),
         ),
         title: 'tk-clienti',
         debugShowCheckedModeBanner: false,
