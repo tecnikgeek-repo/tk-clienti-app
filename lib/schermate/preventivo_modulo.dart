@@ -119,6 +119,11 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
     }
   }
 
+  void _dataDiOggi() {
+    final d = DateTime.fromMillisecondsSinceEpoch(_testa.data), o = DateTime.now();
+    setState(() => _testa.data = DateTime(o.year, o.month, o.day, d.hour, d.minute, d.second).millisecondsSinceEpoch);
+  }
+
   Future<void> _aggiungiRiga() async {
     final r = await showModalBottomSheet<RigaPreventivo>(
       context: context,
@@ -236,6 +241,13 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
                           style: const TextStyle(color: navy, fontSize: 15.5, fontWeight: FontWeight.w800)),
                     ]),
                   ),
+                  // un tocco per rimettere la data di oggi
+                  if (!DateUtils.isSameDay(DateTime.fromMillisecondsSinceEpoch(_testa.data), DateTime.now()))
+                    TextButton(
+                      onPressed: _dataDiOggi,
+                      style: TextButton.styleFrom(foregroundColor: accento, visualDensity: VisualDensity.compact),
+                      child: const Text('Oggi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ),
                   const Text('Cambia', style: TextStyle(color: accento, fontSize: 13, fontWeight: FontWeight.w800)),
                 ]),
               ),
