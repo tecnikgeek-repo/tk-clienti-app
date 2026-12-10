@@ -261,12 +261,29 @@ class Archivio extends ChangeNotifier {
   }
 
   /// Toglie gli articoli del listino che non sono più nel file (quelli «manuali» restano).
-  Future<int> togliListinoAssenti(Set<String> codiciPresenti) async {
+  /// [origine] = quale listino (il principale o uno in più): gli altri non si toccano.
+  Future<int> togliListinoAssenti(Set<String> codiciPresenti, {String origine = origineListino}) async {
     if (codiciPresenti.isEmpty) return 0;
     final via = [
-      for (final r in await db.query('articoli', columns: ['id', 'codice'], where: 'origine = ?', whereArgs: [origineListino]))
+      for (final r in await db.query('articoli', columns: ['id', 'codice'], where: 'origine = ?', whereArgs: [origine]))
         if (!codiciPresenti.contains(r['codice'])) r
     ];
+    return _togli(via);
+  }
+
+  /// I listini in più, col numero dei loro articoli, in ordine di nome.
+  Future<List<(String, int)>> altriListini() async => [
+        for (final r in await db.rawQuery(
+            'SELECT origine, COUNT(*) AS n FROM articoli WHERE origine LIKE ? GROUP BY origine ORDER BY origine',
+            ['$prefissoListino%']))
+          ('${r['origine']}', (r['n'] as num).toInt())
+      ];
+
+  /// Toglie un listino in più con tutti i suoi articoli (quelli a mano e degli altri listini restano).
+  Future<int> togliAltroListino(String origine) async =>
+      _togli(await db.query('articoli', columns: ['id', 'codice'], where: 'origine = ?', whereArgs: [origine]));
+
+  Future<int> _togli(List<Map<String, Object?>> via) async {
     final daTogliere = [for (final r in via) r['id'] as int];
     final ora = adesso();
     await db.transaction((t) async {

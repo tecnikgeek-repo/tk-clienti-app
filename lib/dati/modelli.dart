@@ -107,6 +107,14 @@ class Cliente {
 const origineManuale = 'manuale';
 const origineListino = 'listino';
 
+/// Listini in più (per esempio quelli nuovi dei fornitori): origine «listino:nome». Ognuno tiene i suoi articoli,
+/// rileggerlo aggiorna solo quelli; il listino principale (il file collegato) non li tocca.
+const prefissoListino = 'listino:';
+String origineAltroListino(String nome) => '$prefissoListino$nome';
+bool daAltroListino(String origine) => origine.startsWith(prefissoListino);
+bool daListino(String origine) => origine == origineListino || daAltroListino(origine);
+String nomeAltroListino(String origine) => daAltroListino(origine) ? origine.substring(prefissoListino.length) : '';
+
 class Articolo {
   Articolo({
     this.id = 0,

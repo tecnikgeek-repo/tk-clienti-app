@@ -289,7 +289,10 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     if (f == null) return;
     final dati = await f.readAsBytes();
     if (d == Dominio.listino) {
-      await _prova(() => sincronia.importaListinoByte(dati, f.name));
+      // ogni file importato è un listino a sé (col nome del file): i listini di prima restano
+      await _prova(() => sincronia.importaAltroListino(dati, f.name));
+      regista.fraPoco();
+      if (mounted) setState(() => _giroListini++);
     } else {
       if (!mounted) return;
       if (!await conferma(context, 'Importare «${f.name}»?', 'I dati del telefono di questo tipo verranno sostituiti.',
@@ -417,6 +420,84 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
         ),
       ]);
 
+  /// Listini in più (per esempio i nuovi dei fornitori): ognuno coi suoi articoli, accanto al principale.
+  Widget _altriListini(bool occupato) => FutureBuilder<List<(String, int)>>(
+        key: ValueKey('altri-${archivio.nArticoli}-$_giroListini'),
+        future: archivio.altriListini(),
+        builder: (context, s) {
+          final l = s.data ?? const [];
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            const TitoloSezione('Altri listini'),
+            const SizedBox(height: 4),
+            Text(
+                l.isEmpty && !fileCollegabili
+                    ? 'Ogni file importato resta un listino a sé: i suoi articoli si sommano a quelli che hai già.'
+                    : l.isEmpty
+                    ? 'Hai un altro listino (per esempio i prezzi nuovi di un fornitore)? Aggiungilo: i suoi articoli si sommano a quelli che hai già.'
+                    : 'Per aggiornarne uno, aggiungi di nuovo il file con lo stesso nome.',
+                style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            for (final (origine, n) in l)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(children: [
+                  const Icon(Icons.inventory_2_outlined, color: ambraScuro, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(nomeAltroListino(origine),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: navy, fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                  Text('$n articoli', style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  IconButton(
+                    tooltip: 'Togli questo listino',
+                    icon: const Icon(Icons.delete_outline_rounded, color: rosso),
+                    onPressed: occupato ? null : () => _togliListino(origine, n),
+                  ),
+                ]),
+              ),
+            if (fileCollegabili) ...[
+              const SizedBox(height: 8),
+              TastoSecondario('Aggiungi un altro listino', Icons.playlist_add_rounded,
+                  occupato ? null : _aggiungiListino,
+                  colore: ambraScuro),
+            ],
+          ]);
+        },
+      );
+
+  int _giroListini = 0;
+
+  Future<void> _aggiungiListino() async {
+    final f = await FilePicker.pickFile();
+    if (f == null) return;
+    final n = f.name.toLowerCase();
+    if (!n.endsWith('.xlsx') && !n.endsWith('.csv')) {
+      if (mounted) avviso(context, 'Scegli un foglio di calcolo .xlsx o un file CSV.');
+      return;
+    }
+    final dati = await f.readAsBytes();
+    await _prova(() => sincronia.importaAltroListino(dati, f.name));
+    regista.fraPoco(); // anche sugli altri dispositivi
+    if (mounted) setState(() => _giroListini++);
+  }
+
+  Future<void> _togliListino(String origine, int n) async {
+    if (!await conferma(context, 'Togliere «${nomeAltroListino(origine)}»?',
+        'Vanno via i suoi $n articoli. Gli altri listini e gli articoli aggiunti a mano restano. I preventivi già fatti non cambiano.',
+        si: 'Togli')) {
+      return;
+    }
+    final tolti = await archivio.togliAltroListino(origine);
+    regista.fraPoco();
+    if (!mounted) return;
+    setState(() => _giroListini++);
+    avviso(context, 'Listino tolto ($tolti articoli)');
+  }
+
   Widget _cardListino() {
     final cfg = impostazioni.file(Dominio.listino);
     final occupato = sincronia.occupati.contains(Dominio.listino);
@@ -461,6 +542,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
           ),
         ] else
           BottoneTk(testo: 'Collega file esistente', icona: Icons.link_rounded, onTap: occupato ? null : _collegaListino),
+        _altriListini(occupato),
         if (archivio.nArticoli > 0)
           Center(
             child: TextButton.icon(
