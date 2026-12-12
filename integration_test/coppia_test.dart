@@ -80,14 +80,14 @@ void main() {
     expect(esito, 'true');
   });
 
-  testWidgets('PDF dell\'accettazione a tk-note già aperta', (t) async {
+  testWidgets('un altro PDF a tk-note già aperta', (t) async {
     await _davanti(t);
     final tmp = (await getTemporaryDirectory()).path;
-    final f = _pdf('$tmp/accettazioni', 'Accettazione_2026-12-12_Rossi.pdf');
+    final f = _pdf('$tmp/preventivi', 'Preventivo_PROVA-002_Rossi.pdf');
     final esito = await _manda(
-        {'cosa': 'documento', 'cliente': _cliente, 'percorso': f.path, 'nome': 'Accettazione_2026-12-12_Rossi.pdf'});
+        {'cosa': 'documento', 'cliente': _cliente, 'percorso': f.path, 'nome': 'Preventivo_PROVA-002_Rossi.pdf'});
     // ignore: avoid_print
-    print('PROVA accettazione=$esito percorso=${f.path}');
+    print('PROVA pdf2=$esito percorso=${f.path}');
     await Future<void>.delayed(const Duration(seconds: 8));
     expect(esito, 'true');
   });
