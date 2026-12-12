@@ -15,7 +15,6 @@ import 'package:tkclienti/dati/file_collegati.dart';
 import 'package:tkclienti/dati/impostazioni.dart';
 import 'package:tkclienti/dati/modelli.dart';
 import 'package:tkclienti/dati/sincronia.dart';
-import 'package:tkclienti/schermate/accettazione.dart';
 import 'package:tkclienti/schermate/andamento.dart';
 import 'package:tkclienti/schermate/articoli.dart';
 import 'package:tkclienti/schermate/clienti.dart';
@@ -108,8 +107,6 @@ void main() {
     await _scatta(t, SchermataCliente(idCliente), 'cliente');
     await _scatta(t, const SchermataModificaCliente(), 'cliente-modulo');
     await _scatta(t, SchermataModificaCliente(cliente: archivio.cliente(idCliente)), 'cliente-modifica', alto: 2600);
-    await _scatta(t, const SchermataAccettazione(), 'accettazione', alto: 2200);
-    await _scatta(t, SchermataAccettazione(cliente: archivio.cliente(idCliente)), 'accettazione-cliente', alto: 2200);
     await _scatta(t, const SchermataArticoli(), 'articoli');
     await _scatta(t, const SchermataArticolo(), 'articolo');
     await _scatta(t, SchermataPreventivo(idPrev), 'preventivo', alto: 2300);
