@@ -26,6 +26,7 @@ class Cliente {
     this.provincia = '',
     this.note = '',
     this.tag = '',
+    this.campi = '',
     this.commissionePerc = -1,
     int? createdAt,
     int? updatedAt,
@@ -41,6 +42,9 @@ class Cliente {
   String rifNote;
   String nome, cognome, telefono, email, piva, codiceFiscale, codiceSdi, pec;
   String indirizzo, cap, citta, provincia, note, tag;
+
+  /// Gli altri dati del cliente (Vettura, Targa, Km…), righe «Nome: valore»: gli stessi della cartella in tk-note.
+  String campi;
 
   /// Commissione % propria del cliente; -1 = usa la percentuale predefinita delle Impostazioni.
   double commissionePerc;
@@ -70,6 +74,7 @@ class Cliente {
         provincia: _s(r['provincia']),
         note: _s(r['note']),
         tag: _s(r['tag']),
+        campi: _s(r['campi']),
         commissionePerc: _d(r['commissionePerc'], -1),
         createdAt: _i(r['createdAt'], adesso()),
         updatedAt: _i(r['updatedAt'], adesso()),
@@ -97,6 +102,7 @@ class Cliente {
         'commissionePerc': commissionePerc,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
+        'campi': campi,
       };
 
   Cliente copia() => Cliente.daRiga(perDb());

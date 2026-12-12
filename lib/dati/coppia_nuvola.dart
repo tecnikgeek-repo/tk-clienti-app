@@ -47,8 +47,17 @@ String nuovoIdMessaggio() {
   return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 }
 
-/// I campi di un cliente nella rubrica e nei messaggi: uid (qui), rif (nell'altra app, se si sa) e i contatti.
-const campiRubrica = ['uid', 'rif', 'nome', 'telefono', 'email', 'indirizzo'];
+/// I campi di un cliente nella rubrica e nei messaggi: uid (qui), rif (nell'altra app, se si sa), i contatti,
+/// gli altri dati del cliente (`campi`: righe «Nome: valore», es. «Targa: AB123CD») e `agg`, l'ultima modifica del
+/// cliente (ms): gli altri dati più recenti sostituiscono quelli vecchi dell'altra app (i km cambiano).
+const campiRubrica = ['uid', 'rif', 'nome', 'telefono', 'email', 'indirizzo', 'campi', 'agg'];
+
+/// I campi dell'intestazione dell'attività (stampe e PDF), uguali in tk-clienti e tk-note. Viaggia nella rubrica
+/// con `agg` (ultima modifica): vince la più recente, fra le due app e fra i dispositivi.
+const campiIntestazione = [
+  'ragioneSociale', 'indirizzo', 'cap', 'citta', 'provincia', 'piva', 'codiceFiscale',
+  'telefono', 'email', 'pec', 'sito', 'iban', 'noteFooter',
+];
 
 /// Impronta corta di un testo (FNV-1a 32 bit), per sapere se la rubrica è cambiata.
 String improntaCoppia(String testo) {
@@ -61,7 +70,13 @@ String improntaCoppia(String testo) {
 
 /// La rubrica di un'app per il giro: i suoi clienti e cosa fare con quelli dell'altra.
 class RubricaCoppia {
-  RubricaCoppia({required this.mia, required this.arriva});
+  RubricaCoppia({required this.mia, required this.arriva, this.intestazione, this.nuovaIntestazione});
+
+  /// La mia intestazione dell'attività: i [campiIntestazione] più `agg` (ms dell'ultima modifica, «0» = mai scritta).
+  final Map<String, String> Function()? intestazione;
+
+  /// Ne è arrivata una più recente (dall'altra app o da un altro mio dispositivo): si salva così com'è.
+  final Future<void> Function(Map<String, String> intestazione)? nuovaIntestazione;
 
   /// I miei clienti, con i [campiRubrica].
   final List<Map<String, String>> Function() mia;
@@ -292,11 +307,19 @@ class CoppiaNuvola {
   Future<void> _rubrica(List<FileCoppia> files, RubricaCoppia r) async {
     int t(FileCoppia f) => f.cambiato.millisecondsSinceEpoch;
     final visti = _elenco(memoria.coppiaLeggi('coppia_rubrica_visti')).toSet();
+    // l'intestazione più recente fra la mia, quella degli altri miei dispositivi e quella dell'altra app
+    final arrivate = <Map<String, String>>[];
+    void prendiIntestazione(Object? j) {
+      final x = j is Map ? j['intestazione'] : null;
+      if (x is Map) arrivate.add({for (final k in [...campiIntestazione, 'agg']) k: '${x[k] ?? ''}'.trim()});
+    }
+
     // i «visti» degli altri miei dispositivi
     final mio = files.where((f) => f.nome == _miaRubrica).firstOrNull;
     if (mio != null && '${t(mio)}' != memoria.coppiaLeggi('coppia_rubrica_mia_t')) {
       try {
         final j = jsonDecode(utf8.decode(await casella.leggiCoppia(mio)));
+        prendiIntestazione(j);
         if (j is Map && j['visti'] is List) visti.addAll([for (final x in j['visti'] as List) '$x']);
         await memoria.coppiaScrivi('coppia_rubrica_mia_t', '${t(mio)}');
       } catch (_) {}
@@ -307,6 +330,7 @@ class CoppiaNuvola {
       var tutto = true;
       try {
         final j = jsonDecode(utf8.decode(await casella.leggiCoppia(sua)));
+        prendiIntestazione(j);
         final clienti = j is Map && '${j['formato']}' == '1' && j['clienti'] is List ? j['clienti'] as List : const [];
         for (final c in clienti) {
           if (c is! Map) continue;
@@ -327,7 +351,21 @@ class CoppiaNuvola {
     }
     final elencoVisti = visti.toList()..sort();
     await memoria.coppiaScrivi('coppia_rubrica_visti', jsonEncode(elencoVisti));
+    if (r.intestazione != null && r.nuovaIntestazione != null) {
+      final miaAgg = int.tryParse(r.intestazione!()['agg'] ?? '') ?? 0;
+      Map<String, String>? nuova;
+      for (final x in arrivate) {
+        final agg = int.tryParse(x['agg'] ?? '') ?? 0;
+        if (agg > (int.tryParse(nuova?['agg'] ?? '') ?? miaAgg)) nuova = x;
+      }
+      if (nuova != null) {
+        try {
+          await r.nuovaIntestazione!(nuova);
+        } catch (_) {}
+      }
+    }
     // la mia rubrica: si riscrive solo se è cambiata
+    final intestazione = r.intestazione?.call();
     final contenuto = jsonEncode({
       'formato': 1,
       'app': app,
@@ -335,6 +373,8 @@ class CoppiaNuvola {
         for (final c in r.mia()) {for (final k in campiRubrica) k: c[k] ?? ''}
       ],
       'visti': elencoVisti,
+      if (intestazione != null && (int.tryParse(intestazione['agg'] ?? '') ?? 0) > 0)
+        'intestazione': {for (final k in [...campiIntestazione, 'agg']) k: intestazione[k] ?? ''},
     });
     final firma = improntaCoppia(contenuto);
     if (mio == null || memoria.coppiaLeggi('coppia_rubrica_firma') != firma) {

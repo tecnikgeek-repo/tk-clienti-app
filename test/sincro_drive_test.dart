@@ -263,6 +263,7 @@ void main() {
     nuvola.file['clienti-dati-computer.json'] = (testo, DateTime.utc(2026, 12, 5));
     await a.sync();
     expect(a.a.clienti.single.nominativo, 'Luca Bianchi');
+    expect(a.a.clienti.single.campi, 'Targa: CD456EF\nKm: 80.000');
     final art = (await a.a.articoloPerCodice('B7'))!;
     expect(art.descrizione, 'Pastiglie «Brembo»');
     expect(art.giacenza, 3);
@@ -281,7 +282,8 @@ void main() {
   test('campione per il programma per computer (con CAMPIONE=percorso)', () async {
     final dove = Platform.environment['CAMPIONE'];
     if (dove == null) return;
-    final idC = await a.a.salvaCliente(Cliente(nome: 'Mario', cognome: 'Rossi', telefono: '333 1234567', citta: 'Napoli'));
+    final idC = await a.a.salvaCliente(Cliente(
+        nome: 'Mario', cognome: 'Rossi', telefono: '333 1234567', citta: 'Napoli', campi: 'Targa: AB123CD\nKm: 125.000'));
     await a.a.salvaArticolo(Articolo(codice: 'A1', descrizione: 'Filtro olio «Bosch»', prezzoListino: 12.5, giacenza: 5));
     await a.a.movimentaGiacenza((await a.a.articoloPerCodice('A1'))!, -2, 'SCARICO', 'Vendita');
     await nuovoPreventivo(a.a, idC);

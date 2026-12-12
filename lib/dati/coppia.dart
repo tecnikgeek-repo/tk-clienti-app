@@ -8,29 +8,55 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'archivio.dart';
+import 'campi_cliente.dart';
 import 'coppia_nuvola.dart';
 import 'modelli.dart';
 
 /// Il cliente come lo passano le due app (stessi nomi dei campi in tk-note).
 /// [uid] = il cliente qui, [rif] = la sua cartella in tk-note, se si conosce già.
 class ClienteCoppia {
-  ClienteCoppia({this.uid = '', this.rif = '', this.nome = '', this.telefono = '', this.email = '', this.indirizzo = ''});
+  ClienteCoppia(
+      {this.uid = '',
+      this.rif = '',
+      this.nome = '',
+      this.telefono = '',
+      this.email = '',
+      this.indirizzo = '',
+      this.campi = '',
+      this.agg = ''});
 
   String uid, rif, nome, telefono, email, indirizzo;
+
+  /// Gli altri dati del cliente (righe «Nome: valore») e quando sono cambiati l'ultima volta (ms, per la rubrica).
+  String campi, agg;
 
   factory ClienteCoppia.daJson(String? t) {
     try {
       final m = jsonDecode(t ?? '') as Map<String, dynamic>;
       String s(String k) => '${m[k] ?? ''}'.trim();
       return ClienteCoppia(
-          uid: s('uid'), rif: s('rif'), nome: s('nome'), telefono: s('telefono'), email: s('email'), indirizzo: s('indirizzo'));
+          uid: s('uid'),
+          rif: s('rif'),
+          nome: s('nome'),
+          telefono: s('telefono'),
+          email: s('email'),
+          indirizzo: s('indirizzo'),
+          campi: s('campi'),
+          agg: s('agg'));
     } catch (_) {
       return ClienteCoppia();
     }
   }
 
   factory ClienteCoppia.daCliente(Cliente c) => ClienteCoppia(
-      uid: c.uid, rif: c.rifNote, nome: c.nominativo, telefono: c.telefono, email: c.email, indirizzo: c.indirizzoCompleto);
+      uid: c.uid,
+      rif: c.rifNote,
+      nome: c.nominativo,
+      telefono: c.telefono,
+      email: c.email,
+      indirizzo: c.indirizzoCompleto,
+      campi: c.campi,
+      agg: '${c.updatedAt}');
 
   factory ClienteCoppia.daMappa(Map<String, String> m) => ClienteCoppia(
       uid: m['uid'] ?? '',
@@ -38,10 +64,20 @@ class ClienteCoppia {
       nome: m['nome'] ?? '',
       telefono: m['telefono'] ?? '',
       email: m['email'] ?? '',
-      indirizzo: m['indirizzo'] ?? '');
+      indirizzo: m['indirizzo'] ?? '',
+      campi: m['campi'] ?? '',
+      agg: m['agg'] ?? '');
 
-  Map<String, String> get mappa =>
-      {'uid': uid, 'rif': rif, 'nome': nome, 'telefono': telefono, 'email': email, 'indirizzo': indirizzo};
+  Map<String, String> get mappa => {
+        'uid': uid,
+        'rif': rif,
+        'nome': nome,
+        'telefono': telefono,
+        'email': email,
+        'indirizzo': indirizzo,
+        'campi': campi,
+        'agg': agg
+      };
 
   String get json => jsonEncode(mappa);
 }
@@ -56,8 +92,9 @@ String _cifre(String s) {
 
 /// Il cliente arrivato da tk-note: prima il legame (uid), poi lo stesso nome (in tutti e due gli ordini), poi lo
 /// stesso telefono, altrimenti uno nuovo. Il legame con la cartella si ricorda. I contatti che mancano si
-/// completano, quelli scritti qui non si toccano. Restituisce l'id.
-Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
+/// completano, quelli scritti qui non si toccano; gli altri dati (Targa, Km…) più recenti di quelli di qui, o
+/// arrivati con un'accettazione ([aggiorna]), sostituiscono i vecchi. Restituisce l'id.
+Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x, {bool aggiorna = false}) async {
   final trovato = trovaClienteDaCoppia(a, x);
   if (trovato == null) {
     return a.salvaCliente(Cliente(
@@ -66,9 +103,10 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
         telefono: x.telefono,
         email: x.email,
         indirizzo: x.indirizzo,
+        campi: completaCampi('', x.campi),
         rifNote: x.uid));
   }
-  return _completaCliente(a, trovato, x);
+  return _completaCliente(a, trovato, x, aggiorna: aggiorna);
 }
 
 /// Il codice del cliente nuovo = quello della cartella di tk-note: se due dispositivi ricevono lo stesso cliente
@@ -109,8 +147,14 @@ Cliente? trovaClienteDaCoppia(Archivio a, ClienteCoppia x) {
   return trovato;
 }
 
-Future<int> _completaCliente(Archivio a, Cliente trovato, ClienteCoppia x) async {
+Future<int> _completaCliente(Archivio a, Cliente trovato, ClienteCoppia x, {bool aggiorna = false}) async {
   var cambiato = false;
+  final piuNuovo = aggiorna || (int.tryParse(x.agg) ?? 0) > trovato.updatedAt;
+  final campi = piuNuovo ? aggiornaCampi(trovato.campi, leggiCampi(x.campi)) : completaCampi(trovato.campi, x.campi);
+  if (campi != scriviCampi(leggiCampi(trovato.campi))) {
+    trovato.campi = campi;
+    cambiato = true;
+  }
   if (x.uid.isNotEmpty && trovato.rifNote != x.uid) {
     trovato.rifNote = x.uid;
     cambiato = true;
@@ -132,7 +176,11 @@ Future<int> _completaCliente(Archivio a, Cliente trovato, ClienteCoppia x) async
 
 /// La rubrica di tk-clienti per il giro nello spazio Google: i clienti vanno in tk-note come cartelle, le cartelle
 /// dei clienti di tk-note diventano clienti qui (quelli cancellati qui non tornano).
-RubricaCoppia rubricaTkClienti(Archivio a) => RubricaCoppia(
+RubricaCoppia rubricaTkClienti(Archivio a,
+        {Map<String, String> Function()? intestazione, Future<void> Function(Map<String, String>)? nuovaIntestazione}) =>
+    RubricaCoppia(
+      intestazione: intestazione,
+      nuovaIntestazione: nuovaIntestazione,
       mia: () => [
         for (final c in a.clienti)
           if (c.uid.isNotEmpty) ClienteCoppia.daCliente(c).mappa

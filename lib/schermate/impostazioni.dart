@@ -12,6 +12,7 @@ import '../app.dart';
 import '../dati/coppia_nuvola.dart';
 import '../dati/coppia.dart';
 import '../dati/drive.dart';
+import 'accettazione.dart';
 import 'cartella_drive.dart';
 import '../dati/file_collegati.dart';
 import '../dati/formati.dart';
@@ -351,6 +352,8 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
                     contatore: ('Preventivi nel telefono', '${archivio.preventivi.length}'),
                   ),
                   const SizedBox(height: 12),
+                  _cardSettore(),
+                  const SizedBox(height: 12),
                   _cardIntestazione(),
                 ],
               ),
@@ -609,13 +612,42 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     );
   }
 
+  Widget _cardSettore() {
+    final s = settoreScelto;
+    return CardTk(
+      onTap: () async {
+        await scegliSettore(context);
+        if (mounted) setState(() {});
+      },
+      child: Row(children: [
+        Icon(iconaSettore(s?.icona ?? ''), color: accento, size: 26),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s == null ? 'Di cosa ti occupi?' : 'Settore: ${s.nome}',
+                style: const TextStyle(color: navy, fontSize: 15, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(
+                s == null || s.campi.isEmpty
+                    ? 'Scegli il settore: ogni cliente avrà i dati giusti per il tuo lavoro'
+                    : 'Per ogni cliente: ${s.campi.join(', ')}',
+                style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+        const Icon(Icons.chevron_right_rounded, color: grigio500),
+      ]),
+    );
+  }
+
   Widget _cardIntestazione() {
     Widget c(String chiave, String etichetta, {TextInputType? tastiera, bool maiuscole = false, int righe = 1}) =>
         campo(etichetta, _campi[chiave]!, tastiera: tastiera, tuttoMaiuscolo: maiuscole, righe: righe);
     return CardTk(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const TitoloCard('Intestazione dei preventivi PDF', icona: Icons.picture_as_pdf_rounded, colore: rosso),
-        const Text('I dati della TUA attività: compaiono in cima al PDF e in fondo. Si sincronizzano con gli altri dispositivi.',
+        const TitoloCard('La tua attività (intestazione dei PDF)', icona: Icons.picture_as_pdf_rounded, colore: rosso),
+        const Text(
+            'I dati della TUA attività: in cima e in fondo a preventivi e accettazioni. Si sincronizzano con gli altri '
+            'dispositivi e con tk-note, dove escono nelle stampe delle schede.',
             style: TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         c('ragioneSociale', 'Ragione sociale / Nome'),

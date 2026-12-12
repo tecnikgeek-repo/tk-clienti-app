@@ -210,6 +210,14 @@ class Impostazioni implements MemoriaSincro, MemoriaCoppia {
   }
 
   /// Le cifre della home nascoste (come in un'app della banca).
+  /// Di cosa si occupa (id dei settori in campi_cliente.dart); vuoto = non ancora scelto.
+  String get settore => _p.getString('settore') ?? '';
+  Future<void> impostaSettore(String id) => _p.setString('settore', id);
+
+  /// Al primo avvio si chiede il settore una volta sola (anche se si salta).
+  bool get settoreChiesto => _p.getBool('settore_chiesto') ?? false;
+  Future<void> segnaSettoreChiesto() => _p.setBool('settore_chiesto', true);
+
   bool get cifreNascoste => _p.getBool('cifre_nascoste') ?? true;
   Future<void> nascondiCifre(bool si) => _p.setBool('cifre_nascoste', si);
 

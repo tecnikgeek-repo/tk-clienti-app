@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
+import '../dati/campi_cliente.dart';
 import '../dati/coppia.dart';
 import '../dati/formati.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
+import 'accettazione.dart';
 import 'contatta.dart';
 import 'coppia.dart';
 import 'preventivi.dart';
@@ -197,6 +199,8 @@ class SchermataCliente extends StatelessWidget {
                 indietro: () => Navigator.pop(context),
                 logo: false,
                 azioni: [
+                  AzioneTk(Icons.assignment_turned_in_rounded, 'Accettazione',
+                      () => vai(context, SchermataAccettazione(cliente: c))),
                   if (Coppia.possibile)
                     AzioneTk(Icons.folder_shared_rounded, 'Cartella in tk-note', () => apriInTkNote(context, c)),
                   AzioneTk(Icons.edit_rounded, 'Modifica', () => vai(context, SchermataModificaCliente(cliente: c))),
@@ -235,6 +239,15 @@ class SchermataCliente extends StatelessWidget {
                         if (c.pec.trim().isNotEmpty) _Contatto(Icons.verified_rounded, 'PEC ${c.pec}', 'mailto:${c.pec}'),
                       ]),
                     ),
+                    if (campiCompilati(c.campi).isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      CardTk(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          TitoloCard(titoloDatiCliente, icona: iconaSettore(settoreScelto?.icona ?? '')),
+                          for (final d in campiCompilati(c.campi)) InfoRiga(d.nome, d.valore),
+                        ]),
+                      ),
+                    ],
                     if (c.indirizzoCompleto.isNotEmpty ||
                         c.piva.isNotEmpty ||
                         c.codiceFiscale.isNotEmpty ||
@@ -357,6 +370,7 @@ class _SchermataModificaClienteState extends State<SchermataModificaCliente> {
   late final _tag = TextEditingController(text: _c.tag);
   late final _note = TextEditingController(text: _c.note);
   late final _commissione = TextEditingController(text: _c.commissionePerc >= 0 ? percentuale(_c.commissionePerc) : '');
+  late final List<Campo> _campi = campiDaMostrare(_c.campi, settoreScelto);
   bool _erroreNome = false;
 
   bool get _nuovo => widget.cliente == null;
@@ -381,6 +395,7 @@ class _SchermataModificaClienteState extends State<SchermataModificaCliente> {
       ..citta = _citta.text.trim()
       ..tag = _tag.text.trim()
       ..note = _note.text.trim()
+      ..campi = scriviCampi([for (final x in _campi) if (x.valore.trim().isNotEmpty || !_delSettore(x)) x])
       ..commissionePerc = _commissione.text.trim().isEmpty ? -1 : leggiNumero(_commissione.text);
     final id = await archivio.salvaCliente(_c);
     if (!mounted) return;
@@ -393,6 +408,10 @@ class _SchermataModificaClienteState extends State<SchermataModificaCliente> {
       Navigator.pop(context);
     }
   }
+
+  /// I dati del settore lasciati vuoti non si salvano: il modulo li ripropone da solo.
+  bool _delSettore(Campo x) =>
+      (settoreScelto?.campi ?? const <String>[]).any((n) => n.toLowerCase().trim() == x.nome.toLowerCase().trim());
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -413,6 +432,13 @@ class _SchermataModificaClienteState extends State<SchermataModificaCliente> {
                     campo('Cognome / Ragione sociale', _cognome, maiuscole: true),
                     campo('Telefono', _telefono, tastiera: TextInputType.phone),
                     campo('Email', _email, tastiera: TextInputType.emailAddress, sotto: 0),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                CardTk(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    TitoloCard(titoloDatiCliente, icona: iconaSettore(settoreScelto?.icona ?? '')),
+                    EditorCampi(_campi),
                   ]),
                 ),
                 const SizedBox(height: 12),

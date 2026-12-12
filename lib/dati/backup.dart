@@ -95,6 +95,11 @@ FilePreventivi leggiFilePreventivi(List<int> byte) {
 
 /// I file clienti.json e preventivi.json restano nel formato di sempre (li leggono anche le versioni vecchie e il
 /// programma per computer): l'uid serve solo alla sincronizzazione con Google Drive.
-Map<String, Object?> _senzaUid(Map<String, Object?> m) => m
-  ..remove('uid')
-  ..remove('rifNote');
+Map<String, Object?> _senzaUid(Map<String, Object?> m) {
+  m
+    ..remove('uid')
+    ..remove('rifNote');
+  // gli altri dati del cliente solo se ci sono: il file resta quello di sempre, e cambiando telefono non si perdono
+  if ('${m['campi'] ?? ''}'.isEmpty) m.remove('campi');
+  return m;
+}

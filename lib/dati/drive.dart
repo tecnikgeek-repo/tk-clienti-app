@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../app.dart';
 import 'coppia.dart';
 import 'coppia_nuvola.dart';
+import 'modelli.dart';
 import 'sincro_drive.dart';
 
 const _permesso = ['https://www.googleapis.com/auth/drive.appdata'];
@@ -54,7 +55,14 @@ Future<void> sincronizzaDrive() async {
   final s = sincroDrive(await getTemporaryDirectory());
   await s.esegui();
   await unisciDoppioniCoppia(archivio);
-  await (await coppiaNuvola(s.nuvola as Drive)).giro((m) => arrivoDaNuvola(archivio, impostazioni, m), rubrica: rubricaTkClienti(archivio));
+  await (await coppiaNuvola(s.nuvola as Drive)).giro((m) => arrivoDaNuvola(archivio, impostazioni, m), rubrica: rubricaTkClienti(archivio,
+          // l'intestazione dell'attività è la stessa in tk-note: passa da sola, vince la più recente
+          intestazione: () => {
+                for (final e in impostazioni.intestazione.perJson().entries) e.key: '${e.value ?? ''}',
+                'agg': '${impostazioni.aggIntestazione}',
+              },
+          nuovaIntestazione: (m) => impostazioni.salvaIntestazione(Intestazione.daJson(m),
+              agg: int.tryParse(m['agg'] ?? '') ?? DateTime.now().millisecondsSinceEpoch)));
   await impostazioni.impostaEsitoDrive(
       DateTime.now().millisecondsSinceEpoch, s.altri, s.ultimoAltri?.millisecondsSinceEpoch ?? 0);
   if (impostazioni.driveAccount.isEmpty) {

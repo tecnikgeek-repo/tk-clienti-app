@@ -85,6 +85,36 @@ Future<void> mandaPdfATkNote(BuildContext context, Future<String?> Function() pd
       'PDF di ${c.nominativo}');
 }
 
+/// Il PDF dell'accettazione da solo nella cartella del cliente in tk-note, senza domande: sullo stesso telefono si
+/// apre tk-note con la cartella, su un altro dispositivo va nello spazio Google. Restituisce la frase da mostrare
+/// (vuota se tk-note non c'è).
+Future<String> mandaAccettazioneATkNote(BuildContext context, String percorso, Cliente c) async {
+  final strada = await _strada();
+  if (strada == _Strada.niente) return '';
+  final dati = {
+    'cosa': 'documento',
+    'cliente': ClienteCoppia.daCliente(c).json,
+    'percorso': percorso,
+    'nome': percorso.split(RegExp(r'[\\/]')).last,
+  };
+  if (strada == _Strada.qui) {
+    if (await Coppia.mandaATkNote(dati)) {
+      await ricordaCoppia(impostazioni, 'coppia_mandato', 'Accettazione di ${c.nominativo}');
+      return 'Messa nella cartella del cliente in tk-note.';
+    }
+    return 'Non sono riuscito ad aprire tk-note: riprova dalla scheda del cliente.';
+  }
+  final dove = CoppiaNuvola.presenze(impostazioni).first;
+  final nomeDove = dove.nome.isEmpty ? 'un altro dispositivo' : dove.nome;
+  try {
+    await (await coppiaNuvola()).manda(dati, pdf: File(percorso));
+    await ricordaCoppia(impostazioni, 'coppia_mandato', 'Accettazione di ${c.nominativo} → $nomeDove');
+    return 'Mandata nella cartella del cliente in tk-note su $nomeDove.';
+  } catch (e) {
+    return fraseErrore('Non sono riuscito a mandarla a tk-note.', e);
+  }
+}
+
 /// Il conto da incassare in tk-note, con l'importo del preventivo: lì si segnano gli acconti.
 Future<void> mandaContoATkNote(BuildContext context, Preventivo p, Cliente c) async {
   final strada = await _strada();
