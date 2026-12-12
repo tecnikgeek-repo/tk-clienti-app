@@ -1,34 +1,85 @@
-// tk-clienti e tk-note in coppia su Android (TkCoppia.kt) e su iPhone (TkCoppia in AppDelegate.swift).
-// Da qui il PDF del preventivo, il conto da incassare e i dati del cliente vanno nella cartella del cliente
-// in tk-note; da tk-note arriva la richiesta di fare un preventivo. Se l'altra app non c'è si consiglia di installarla.
+// tk-clienti e tk-note in coppia. Sullo stesso telefono: Android (TkCoppia.kt) e iPhone (TkCoppia in
+// AppDelegate.swift). Su un altro dispositivo con lo stesso account Google: messaggi nello spazio comune
+// (coppia_nuvola.dart). Da qui il PDF del preventivo, il conto da incassare e i dati del cliente vanno nella cartella
+// del cliente in tk-note; da tk-note arriva la richiesta di fare un preventivo. Se l'altra app non c'è si consiglia.
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'archivio.dart';
+import 'campi_cliente.dart';
+import 'coppia_nuvola.dart';
 import 'modelli.dart';
 
 /// Il cliente come lo passano le due app (stessi nomi dei campi in tk-note).
+/// [uid] = il cliente qui, [rif] = la sua cartella in tk-note, se si conosce già.
 class ClienteCoppia {
-  ClienteCoppia({this.nome = '', this.telefono = '', this.email = '', this.indirizzo = ''});
+  ClienteCoppia(
+      {this.uid = '',
+      this.rif = '',
+      this.nome = '',
+      this.telefono = '',
+      this.email = '',
+      this.indirizzo = '',
+      this.campi = '',
+      this.agg = ''});
 
-  String nome, telefono, email, indirizzo;
+  String uid, rif, nome, telefono, email, indirizzo;
+
+  /// Gli altri dati del cliente (righe «Nome: valore») e quando sono cambiati l'ultima volta (ms, per la rubrica).
+  String campi, agg;
 
   factory ClienteCoppia.daJson(String? t) {
     try {
       final m = jsonDecode(t ?? '') as Map<String, dynamic>;
       String s(String k) => '${m[k] ?? ''}'.trim();
-      return ClienteCoppia(nome: s('nome'), telefono: s('telefono'), email: s('email'), indirizzo: s('indirizzo'));
+      return ClienteCoppia(
+          uid: s('uid'),
+          rif: s('rif'),
+          nome: s('nome'),
+          telefono: s('telefono'),
+          email: s('email'),
+          indirizzo: s('indirizzo'),
+          campi: s('campi'),
+          agg: s('agg'));
     } catch (_) {
       return ClienteCoppia();
     }
   }
 
-  factory ClienteCoppia.daCliente(Cliente c) =>
-      ClienteCoppia(nome: c.nominativo, telefono: c.telefono, email: c.email, indirizzo: c.indirizzoCompleto);
+  factory ClienteCoppia.daCliente(Cliente c) => ClienteCoppia(
+      uid: c.uid,
+      rif: c.rifNote,
+      nome: c.nominativo,
+      telefono: c.telefono,
+      email: c.email,
+      indirizzo: c.indirizzoCompleto,
+      campi: c.campi,
+      agg: '${c.updatedAt}');
 
-  String get json => jsonEncode({'nome': nome, 'telefono': telefono, 'email': email, 'indirizzo': indirizzo});
+  factory ClienteCoppia.daMappa(Map<String, String> m) => ClienteCoppia(
+      uid: m['uid'] ?? '',
+      rif: m['rif'] ?? '',
+      nome: m['nome'] ?? '',
+      telefono: m['telefono'] ?? '',
+      email: m['email'] ?? '',
+      indirizzo: m['indirizzo'] ?? '',
+      campi: m['campi'] ?? '',
+      agg: m['agg'] ?? '');
+
+  Map<String, String> get mappa => {
+        'uid': uid,
+        'rif': rif,
+        'nome': nome,
+        'telefono': telefono,
+        'email': email,
+        'indirizzo': indirizzo,
+        'campi': campi,
+        'agg': agg
+      };
+
+  String get json => jsonEncode(mappa);
 }
 
 String _normale(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -39,22 +90,75 @@ String _cifre(String s) {
   return d.length > 9 ? d.substring(d.length - 9) : d;
 }
 
-/// Il cliente in anagrafica con lo stesso nome (in tutti e due gli ordini) o lo stesso telefono, altrimenti
-/// uno nuovo. I contatti che mancano si completano, quelli scritti qui non si toccano. Restituisce l'id.
-Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
+/// Il cliente arrivato da tk-note: prima il legame (uid), poi lo stesso nome (in tutti e due gli ordini), poi lo
+/// stesso telefono, altrimenti uno nuovo. Il legame con la cartella si ricorda. I contatti che mancano si
+/// completano, quelli scritti qui non si toccano; gli altri dati (Targa, Km…) più recenti di quelli di qui, o
+/// arrivati con un'accettazione ([aggiorna]), sostituiscono i vecchi. Restituisce l'id.
+Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x, {bool aggiorna = false}) async {
+  final trovato = trovaClienteDaCoppia(a, x);
+  if (trovato == null) {
+    return a.salvaCliente(Cliente(
+        uid: _uidDa(a, x.uid),
+        nome: x.nome.isEmpty ? 'Cliente' : x.nome,
+        telefono: x.telefono,
+        email: x.email,
+        indirizzo: x.indirizzo,
+        campi: completaCampi('', x.campi),
+        rifNote: x.uid));
+  }
+  return _completaCliente(a, trovato, x, aggiorna: aggiorna);
+}
+
+/// Il codice del cliente nuovo = quello della cartella di tk-note: se due dispositivi ricevono lo stesso cliente
+/// insieme, creano lo stesso record e la sincronizzazione lo fonde (prima nascevano due clienti uguali).
+String _uidDa(Archivio a, String uid) =>
+    uid.isEmpty || a.clienti.any((c) => c.uid == uid) || a.eliminati.containsKey(uid) ? '' : uid;
+
+/// I doppioni nati prima della 3.6.6, quando due dispositivi ricevevano lo stesso cliente da tk-note insieme: dei
+/// clienti legati alla stessa cartella resta quello col codice della cartella, poi quello con preventivi, poi il
+/// codice più piccolo (la stessa scelta su tutti i dispositivi); gli altri si tolgono, se non hanno preventivi.
+Future<void> unisciDoppioniCoppia(Archivio a) async {
+  final gruppi = <String, List<Cliente>>{};
+  for (final c in a.clienti) {
+    if (c.rifNote.isNotEmpty) (gruppi[c.rifNote] ??= []).add(c);
+  }
+  for (final e in gruppi.entries) {
+    if (e.value.length < 2) continue;
+    String chiave(Cliente c) => '${c.uid == e.key ? 0 : 1}${a.preventiviDi(c.id).isEmpty ? 1 : 0}${c.uid}';
+    final l = e.value..sort((x, y) => chiave(x).compareTo(chiave(y)));
+    for (final c in l.skip(1)) {
+      await a.eliminaCliente(c);
+    }
+  }
+}
+
+/// Il cliente se c'è già (stesse regole di [clienteDaCoppia]), senza crearlo.
+Cliente? trovaClienteDaCoppia(Archivio a, ClienteCoppia x) {
   final nome = _normale(x.nome), tel = _cifre(x.telefono);
   Cliente? trovato;
-  if (nome.isNotEmpty) {
+  if (x.rif.isNotEmpty) trovato = a.clienti.where((c) => c.uid == x.rif).firstOrNull;
+  if (trovato == null && x.uid.isNotEmpty) trovato = a.clienti.where((c) => c.rifNote == x.uid).firstOrNull;
+  if (trovato == null && nome.isNotEmpty) {
     trovato = a.clienti
         .where((c) => _normale(c.nominativo) == nome || _normale('${c.cognome} ${c.nome}') == nome)
         .firstOrNull;
   }
   if (trovato == null && tel.length >= 6) trovato = a.clienti.where((c) => _cifre(c.telefono) == tel).firstOrNull;
-  if (trovato == null) {
-    return a.salvaCliente(Cliente(
-        nome: x.nome.isEmpty ? 'Cliente' : x.nome, telefono: x.telefono, email: x.email, indirizzo: x.indirizzo));
-  }
+  return trovato;
+}
+
+Future<int> _completaCliente(Archivio a, Cliente trovato, ClienteCoppia x, {bool aggiorna = false}) async {
   var cambiato = false;
+  final piuNuovo = aggiorna || (int.tryParse(x.agg) ?? 0) > trovato.updatedAt;
+  final campi = piuNuovo ? aggiornaCampi(trovato.campi, leggiCampi(x.campi)) : completaCampi(trovato.campi, x.campi);
+  if (campi != scriviCampi(leggiCampi(trovato.campi))) {
+    trovato.campi = campi;
+    cambiato = true;
+  }
+  if (x.uid.isNotEmpty && trovato.rifNote != x.uid) {
+    trovato.rifNote = x.uid;
+    cambiato = true;
+  }
   if (trovato.telefono.trim().isEmpty && x.telefono.isNotEmpty) {
     trovato.telefono = x.telefono;
     cambiato = true;
@@ -69,6 +173,54 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x) async {
   }
   return cambiato ? a.salvaCliente(trovato) : trovato.id;
 }
+
+/// La rubrica di tk-clienti per il giro nello spazio Google: i clienti vanno in tk-note come cartelle, le cartelle
+/// dei clienti di tk-note diventano clienti qui (quelli cancellati qui non tornano).
+RubricaCoppia rubricaTkClienti(Archivio a,
+        {Map<String, String> Function()? intestazione, Future<void> Function(Map<String, String>)? nuovaIntestazione}) =>
+    RubricaCoppia(
+      intestazione: intestazione,
+      nuovaIntestazione: nuovaIntestazione,
+      mia: () => [
+        for (final c in a.clienti)
+          if (c.uid.isNotEmpty) ClienteCoppia.daCliente(c).mappa
+      ],
+      arriva: (m, {required nuovo}) async {
+        final x = ClienteCoppia.daMappa(m);
+        if (nuovo || trovaClienteDaCoppia(a, x) != null) await clienteDaCoppia(a, x);
+      },
+    );
+
+/// Arrivato da tk-note su un altro dispositivo, mentre qui si sincronizzava: il cliente si prepara subito,
+/// il riquadro in Home dice cosa è arrivato e lo apre. Mai in silenzio, anche se qualcosa non va.
+Future<void> arrivoDaNuvola(Archivio a, MemoriaCoppia mem, Map<String, String> m) async {
+  final da = (m['dispositivo'] ?? '').isEmpty ? 'tk-note' : 'tk-note (${m['dispositivo']})';
+  String testo;
+  Map<String, String> apri;
+  try {
+    final x = ClienteCoppia.daJson(m['cliente']);
+    final id = await clienteDaCoppia(a, x);
+    final c = a.clienti.where((c) => c.id == id).firstOrNull;
+    final chi = c?.nominativo ?? x.nome;
+    if (m['cosa'] == 'preventivo') {
+      testo = 'Da $da: fai un preventivo a $chi';
+      apri = {'cosa': 'preventivo', 'cliente': c?.uid ?? ''};
+    } else {
+      testo = 'Da $da: il cliente $chi';
+      apri = {'cosa': 'cliente', 'cliente': c?.uid ?? ''};
+    }
+  } catch (e) {
+    debugPrint('coppia: $e');
+    testo = 'Da $da è arrivato un cliente che non sono riuscito a leggere: rimandalo da tk-note.';
+    apri = {};
+  }
+  await ricordaCoppia(mem, 'coppia_ricevuto', testo);
+  await mem.coppiaScrivi('coppia_arrivo', jsonEncode({...apri, 'testo': testo}));
+  arrivoCoppia.value++;
+}
+
+/// Cambia quando c'è un riquadro «arrivato» nuovo da mostrare in Home.
+final arrivoCoppia = ValueNotifier<int>(0);
 
 class Coppia {
   static const _canale = MethodChannel('tk-clienti/coppia');
@@ -86,6 +238,17 @@ class Coppia {
       return false;
     }
   }
+
+  /// «Samsung SM-A536B», «iPhone»: come gli altri dispositivi vedono questo.
+  static Future<String> nomeDispositivo() async {
+    try {
+      final n = (await _canale.invokeMethod<String>('dispositivo'))?.trim() ?? '';
+      if (n.isNotEmpty) return n;
+    } catch (_) {}
+    return defaultTargetPlatform == TargetPlatform.iOS ? 'iPhone' : 'Telefono Android';
+  }
+
+  static String get piattaforma => defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
   /// [arrivo] = richiesta mandata da tk-note (all'avvio o con l'app già aperta).
   static Future<void> ascolta(void Function(Map<String, dynamic> dati) arrivo) async {

@@ -3,12 +3,15 @@
 // dalla versione Kotlin (Preferences DataStore), così non si deve ricollegare né reinserire niente.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'coppia_nuvola.dart';
 import 'modelli.dart';
+import 'sincro_drive.dart';
 
 /// Un file collegato su Drive, Dropbox o nel telefono.
 class ConfigFile {
@@ -71,14 +74,22 @@ enum Dominio {
   final String chiave;
 }
 
-class Impostazioni {
+class Impostazioni implements MemoriaSincro, MemoriaCoppia {
   Impostazioni._(this._p);
 
   final SharedPreferences _p;
 
+  @override
   late Intestazione intestazione;
+  @override
   late ConfigCommissione commissione;
   final Map<Dominio, ConfigFile> _file = {};
+
+  // appunti della coppia con tk-note (presenze, messaggi già fatti, ultimo mandato e ricevuto)
+  @override
+  String coppiaLeggi(String chiave) => _p.getString(chiave) ?? '';
+  @override
+  Future<void> coppiaScrivi(String chiave, String valore) => _p.setString(chiave, valore);
 
   static Future<Impostazioni> carica() async {
     final i = Impostazioni._(await SharedPreferences.getInstance());
@@ -94,6 +105,11 @@ class Impostazioni {
       percentualeDefault: _p.getDouble('commissione_percentuale') ?? 0,
       baseCalcolo: _p.getString('commissione_base') ?? baseImponibile,
     );
+    // scritte prima della sincronizzazione con Google: valgono più di quelle vuote di un dispositivo nuovo
+    if (!_p.containsKey('agg_intestazione') && intestazione.perJson().values.any((v) => '$v'.trim().isNotEmpty)) {
+      _p.setInt('agg_intestazione', 1);
+    }
+    if (!_p.containsKey('agg_commissione') && commissione.percentualeDefault > 0) _p.setInt('agg_commissione', 1);
     for (final d in Dominio.values) {
       final j = _p.getString(d.chiave);
       _file[d] = j == null
@@ -111,18 +127,97 @@ class Impostazioni {
 
   Future<void> scollega(Dominio d) => salvaFile(d, ConfigFile(abilitato: d == Dominio.listino));
 
-  Future<void> salvaIntestazione(Intestazione i) async {
+  /// [agg] = momento della modifica (dalla sincronizzazione); di serie adesso.
+  @override
+  Future<void> salvaIntestazione(Intestazione i, {int? agg}) async {
     intestazione = i;
     await _p.setString('intestazione', jsonEncode(i.perJson()));
+    await _p.setInt('agg_intestazione', agg ?? DateTime.now().millisecondsSinceEpoch);
   }
 
-  Future<void> salvaCommissione(ConfigCommissione c) async {
+  @override
+  Future<void> salvaCommissione(ConfigCommissione c, {int? agg}) async {
     commissione = c;
     await _p.setDouble('commissione_percentuale', c.percentualeDefault);
     await _p.setString('commissione_base', c.baseCalcolo);
+    await _p.setInt('agg_commissione', agg ?? DateTime.now().millisecondsSinceEpoch);
+  }
+
+  /// Ultima modifica di intestazione e commissione (0 = mai cambiate qui: vince quella degli altri dispositivi).
+  @override
+  int get aggIntestazione => _p.getInt('agg_intestazione') ?? 0;
+  @override
+  int get aggCommissione => _p.getInt('agg_commissione') ?? 0;
+
+  // ───────────────────────── Google Drive ─────────────────────────
+
+  /// Nome di questo dispositivo nello spazio Google (a caso, creato la prima volta).
+  String get dispositivo {
+    var d = _p.getString('dispositivo') ?? '';
+    if (d.isEmpty) {
+      final r = Random.secure();
+      d = [for (var i = 0; i < 8; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+      _p.setString('dispositivo', d);
+    }
+    return d;
+  }
+
+  /// Email dell'account Google collegato; vuota = Drive non collegato.
+  String get driveAccount => _p.getString('drive_account') ?? '';
+
+  /// La cartella scelta nel Drive (id e nome); vuota = lo spazio nascosto riservato alle app.
+  String get driveCartella => _p.getString('drive_cartella') ?? '';
+  String get driveCartellaNome => _p.getString('drive_cartella_nome') ?? '';
+  Future<void> impostaDriveCartella(String id, String nome) async {
+    await _p.setString('drive_cartella', id);
+    await _p.setString('drive_cartella_nome', nome);
+    await salvaDriveLetti(const {}, ''); // nella cartella nuova si riscrive e si rilegge tutto
+  }
+  bool get drive => _p.getBool('drive') ?? false;
+  int get ultimaSync => _p.getInt('drive_ultima') ?? 0;
+  int get altriDispositivi => _p.getInt('drive_altri') ?? 0;
+  int get ultimoAltri => _p.getInt('drive_ultimo_altri') ?? 0;
+
+  Future<void> impostaDrive(bool si, {String account = ''}) async {
+    await _p.setBool('drive', si);
+    await _p.setString('drive_account', si ? account : '');
+    await salvaDriveLetti(const {}, '');
+  }
+
+  Future<void> impostaDriveAccount(String a) => _p.setString('drive_account', a);
+
+  Future<void> impostaEsitoDrive(int ultima, int altri, int ultimoAltri) async {
+    await _p.setInt('drive_ultima', ultima);
+    await _p.setInt('drive_altri', altri);
+    await _p.setInt('drive_ultimo_altri', ultimoAltri);
+  }
+
+  /// File degli altri dispositivi già uniti (nome → data di modifica) e impronta dell'ultimo file mandato.
+  @override
+  Map<String, int> get driveLetti {
+    final t = _p.getString('drive_letti');
+    if (t == null) return {};
+    return {for (final e in (jsonDecode(t) as Map).entries) '${e.key}': (e.value as num).toInt()};
+  }
+
+  @override
+  String get driveImpronta => _p.getString('drive_impronta') ?? '';
+
+  @override
+  Future<void> salvaDriveLetti(Map<String, int> letti, String impronta) async {
+    await _p.setString('drive_letti', jsonEncode(letti));
+    await _p.setString('drive_impronta', impronta);
   }
 
   /// Le cifre della home nascoste (come in un'app della banca).
+  /// Di cosa si occupa (id dei settori in campi_cliente.dart); vuoto = non ancora scelto.
+  String get settore => _p.getString('settore') ?? '';
+  Future<void> impostaSettore(String id) => _p.setString('settore', id);
+
+  /// Al primo avvio si chiede il settore una volta sola (anche se si salta).
+  bool get settoreChiesto => _p.getBool('settore_chiesto') ?? false;
+  Future<void> segnaSettoreChiesto() => _p.setBool('settore_chiesto', true);
+
   bool get cifreNascoste => _p.getBool('cifre_nascoste') ?? true;
   Future<void> nascondiCifre(bool si) => _p.setBool('cifre_nascoste', si);
 

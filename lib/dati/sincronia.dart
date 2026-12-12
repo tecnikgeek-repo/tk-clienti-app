@@ -16,6 +16,7 @@ import 'file_collegati.dart';
 import 'formati.dart';
 import 'impostazioni.dart';
 import 'listino.dart';
+import 'modelli.dart';
 import '../kit_tk.dart';
 
 class Esito {
@@ -154,7 +155,8 @@ class Sincronia extends ChangeNotifier {
     if (!cfg.collegato) return const Esito(false, 'Nessun file del listino collegato');
     if (!cfg.abilitato && !forza) return const Esito(false, 'Sincronizzazione del listino spenta');
     _inAttesa.remove(Dominio.listino);
-    final articoli = await archivio.tuttiArticoli();
+    // nel file del listino principale non finiscono gli articoli dei listini in più (hanno il loro file)
+    final articoli = [for (final a in await archivio.tuttiArticoli()) if (!daAltroListino(a.origine)) a];
     if (articoli.isEmpty) return const Esito(false, 'Nessun articolo da scrivere');
     if (!cfg.nome.toLowerCase().endsWith('.xlsx')) {
       return const Esito(false, 'Si può riscrivere solo un foglio di calcolo .xlsx: il CSV si aggiorna dal PC');
@@ -200,8 +202,8 @@ class Sincronia extends ChangeNotifier {
         return esito;
       });
 
-  Future<Esito> _importaListino(Uint8List dati, String nome) async {
-    final lettura = leggiListino(dati, nome, await archivio.articoliPerCodice());
+  Future<Esito> _importaListino(Uint8List dati, String nome, {String origine = origineListino}) async {
+    final lettura = leggiListino(dati, nome, await archivio.articoliPerCodice(), origine: origine);
     if (lettura.articoli.isEmpty && lettura.errori.isNotEmpty && lettura.codiciVisti.isEmpty) {
       return Esito(false, lettura.errori.first);
     }
@@ -209,7 +211,7 @@ class Sincronia extends ChangeNotifier {
     // tolti solo gli articoli del listino spariti dal file; quelli aggiunti a mano restano
     var tolti = 0;
     if (lettura.codiciVisti.isNotEmpty && lettura.errori.isEmpty) {
-      tolti = await archivio.togliListinoAssenti(lettura.codiciVisti);
+      tolti = await archivio.togliListinoAssenti(lettura.codiciVisti, origine: origine);
     }
     if (lettura.errori.isNotEmpty) {
       return Esito(false, 'Aggiornato con avvisi: ${lettura.errori.length} righe ignorate (${lettura.errori.first})',
@@ -225,6 +227,15 @@ class Sincronia extends ChangeNotifier {
   /// Listino scelto al volo (iPhone): lo legge senza collegarlo.
   Future<Esito> importaListinoByte(Uint8List dati, String nome) =>
       _inFila(Dominio.listino, () => _importaListino(dati, nome));
+
+  /// Un listino in più (per esempio quello nuovo di un fornitore): resta accanto agli altri col nome del file;
+  /// reimportare un file con lo stesso nome aggiorna solo i suoi articoli.
+  Future<Esito> importaAltroListino(Uint8List dati, String nomeFile) {
+    final punto = nomeFile.lastIndexOf('.');
+    final nome = (punto > 0 ? nomeFile.substring(0, punto) : nomeFile).trim();
+    return _inFila(Dominio.listino,
+        () => _importaListino(dati, nomeFile, origine: origineAltroListino(nome.isEmpty ? 'Listino' : nome)));
+  }
 
   /// Collega un file del listino appena scelto e lo legge.
   Future<Esito> collegaListino(InfoFile f) async {

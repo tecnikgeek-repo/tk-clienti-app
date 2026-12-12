@@ -74,6 +74,8 @@
 	<array>
 		<string>it</string>
 	</array>
+	<key>GIDClientID</key>
+	<string>745771690031-0so5tc7slnbnh4umkqn1g4u43dorgo2j.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -81,6 +83,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>com.googleusercontent.apps.745771690031-0so5tc7slnbnh4umkqn1g4u43dorgo2j</string>
 				<string>tk-clienti</string>
 			</array>
 		</dict>

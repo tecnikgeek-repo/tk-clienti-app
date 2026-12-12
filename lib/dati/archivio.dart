@@ -20,6 +20,22 @@ class Archivio extends ChangeNotifier {
   /// Versione dei dati: cambia a ogni modifica (le schermate degli articoli la usano per rileggere).
   int giro = 0;
 
+  /// Cancellazioni da ricordare per la sincronizzazione: uid (articoli: «art:» + codice) → momento.
+  Map<String, int> eliminati = {};
+
+  /// Chiave di un articolo fra gli eliminati: gli articoli si riconoscono dal codice, su tutti i dispositivi.
+  static String chiaveArticolo(String codice) => 'art:$codice';
+
+  /// Segna una cancellazione (la più recente vince).
+  static Future<void> segnaEliminato(DatabaseExecutor e, String uid, [int? quando]) async {
+    if (uid.isEmpty) return;
+    // niente ON CONFLICT … DO UPDATE: il SQLite dei telefoni Android vecchi non lo conosce
+    await e.rawInsert(
+        'INSERT OR REPLACE INTO eliminati (uid, quando) '
+        'VALUES (?1, MAX(?2, COALESCE((SELECT quando FROM eliminati WHERE uid = ?1), 0)))',
+        [uid, quando ?? adesso()]);
+  }
+
   /// Chiamata a ogni modifica fatta dall'utente: programma il salvataggio del file collegato.
   void Function(Dominio)? onModifica;
 
@@ -41,6 +57,7 @@ class Archivio extends ChangeNotifier {
     preventivi = [for (final r in await db.query('preventivi')) Preventivo.daRiga(r)]
       ..sort((a, b) => b.data.compareTo(a.data));
     nArticoli = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM articoli')) ?? 0;
+    eliminati = {for (final r in await db.query('eliminati')) r['uid'] as String: (r['quando'] as num).toInt()};
     giro++;
     notifyListeners();
   }
@@ -82,6 +99,7 @@ class Archivio extends ChangeNotifier {
     if (c.id == 0) {
       c.createdAt = ora;
       c.updatedAt = ora;
+      if (c.uid.isEmpty) c.uid = nuovoUid();
       c.id = await db.insert('clienti', c.perDb(conId: false));
     } else {
       c.updatedAt = ora;
@@ -95,7 +113,10 @@ class Archivio extends ChangeNotifier {
   /// Elimina il cliente; false se ha preventivi (il database lo impedisce, come nella versione Kotlin).
   Future<bool> eliminaCliente(Cliente c) async {
     if (preventiviDi(c.id).isNotEmpty) return false;
-    await db.delete('clienti', where: 'id = ?', whereArgs: [c.id]);
+    await db.transaction((t) async {
+      await t.delete('clienti', where: 'id = ?', whereArgs: [c.id]);
+      await segnaEliminato(t, c.uid);
+    });
     await ricarica();
     _modificato([Dominio.clienti]);
     return true;
@@ -145,8 +166,13 @@ class Archivio extends ChangeNotifier {
       a.updatedAt = ora;
       a.id = await db.insert('articoli', a.perDb(conId: false));
     } else {
+      final prima = await articolo(a.id);
       a.updatedAt = ora;
-      await db.update('articoli', a.perDb(conId: false), where: 'id = ?', whereArgs: [a.id]);
+      await db.transaction((t) async {
+        await t.update('articoli', a.perDb(conId: false), where: 'id = ?', whereArgs: [a.id]);
+        // codice cambiato: per gli altri dispositivi il vecchio articolo non c'è più
+        if (prima != null && prima.codice != a.codice) await segnaEliminato(t, chiaveArticolo(prima.codice), ora);
+      });
     }
     await ricarica();
     _modificato([Dominio.listino]);
@@ -154,14 +180,23 @@ class Archivio extends ChangeNotifier {
   }
 
   Future<void> eliminaArticolo(Articolo a) async {
-    await db.delete('articoli', where: 'id = ?', whereArgs: [a.id]); // i movimenti vanno via con lui
+    await db.transaction((t) async {
+      await t.delete('articoli', where: 'id = ?', whereArgs: [a.id]); // i movimenti vanno via con lui
+      await segnaEliminato(t, chiaveArticolo(a.codice));
+    });
     await ricarica();
     _modificato([Dominio.listino, Dominio.preventivi]);
   }
 
   /// Svuota il magazzino (solo gli articoli): non riscrive il file del listino.
   Future<void> eliminaTuttiArticoli() async {
-    await db.delete('articoli');
+    final ora = adesso();
+    await db.transaction((t) async {
+      for (final r in await t.query('articoli', columns: ['codice'])) {
+        await segnaEliminato(t, chiaveArticolo('${r['codice']}'), ora);
+      }
+      await t.delete('articoli');
+    });
     await ricarica();
     _modificato([Dominio.preventivi]);
   }
@@ -176,6 +211,7 @@ class Archivio extends ChangeNotifier {
       await t.insert(
           'movimenti_magazzino',
           Movimento(
+            uid: nuovoUid(),
             articoloId: a.id,
             tipo: tipo,
             quantita: delta,
@@ -225,16 +261,40 @@ class Archivio extends ChangeNotifier {
   }
 
   /// Toglie gli articoli del listino che non sono più nel file (quelli «manuali» restano).
-  Future<int> togliListinoAssenti(Set<String> codiciPresenti) async {
+  /// [origine] = quale listino (il principale o uno in più): gli altri non si toccano.
+  Future<int> togliListinoAssenti(Set<String> codiciPresenti, {String origine = origineListino}) async {
     if (codiciPresenti.isEmpty) return 0;
-    final daTogliere = [
-      for (final r in await db.query('articoli', columns: ['id', 'codice'], where: 'origine = ?', whereArgs: [origineListino]))
-        if (!codiciPresenti.contains(r['codice'])) r['id'] as int
+    final via = [
+      for (final r in await db.query('articoli', columns: ['id', 'codice'], where: 'origine = ?', whereArgs: [origine]))
+        if (!codiciPresenti.contains(r['codice'])) r
     ];
-    for (var i = 0; i < daTogliere.length; i += 500) {
-      final pezzo = daTogliere.sublist(i, (i + 500).clamp(0, daTogliere.length));
-      await db.delete('articoli', where: 'id IN (${List.filled(pezzo.length, '?').join(',')})', whereArgs: pezzo);
-    }
+    return _togli(via);
+  }
+
+  /// I listini in più, col numero dei loro articoli, in ordine di nome.
+  Future<List<(String, int)>> altriListini() async => [
+        for (final r in await db.rawQuery(
+            'SELECT origine, COUNT(*) AS n FROM articoli WHERE origine LIKE ? GROUP BY origine ORDER BY origine',
+            ['$prefissoListino%']))
+          ('${r['origine']}', (r['n'] as num).toInt())
+      ];
+
+  /// Toglie un listino in più con tutti i suoi articoli (quelli a mano e degli altri listini restano).
+  Future<int> togliAltroListino(String origine) async =>
+      _togli(await db.query('articoli', columns: ['id', 'codice'], where: 'origine = ?', whereArgs: [origine]));
+
+  Future<int> _togli(List<Map<String, Object?>> via) async {
+    final daTogliere = [for (final r in via) r['id'] as int];
+    final ora = adesso();
+    await db.transaction((t) async {
+      for (final r in via) {
+        await segnaEliminato(t, chiaveArticolo('${r['codice']}'), ora);
+      }
+      for (var i = 0; i < daTogliere.length; i += 500) {
+        final pezzo = daTogliere.sublist(i, (i + 500).clamp(0, daTogliere.length));
+        await t.delete('articoli', where: 'id IN (${List.filled(pezzo.length, '?').join(',')})', whereArgs: pezzo);
+      }
+    });
     if (daTogliere.isNotEmpty) await ricarica();
     return daTogliere.length;
   }
@@ -270,6 +330,7 @@ class Archivio extends ChangeNotifier {
     await db.transaction((t) async {
       if (p.id == 0) {
         if (p.numero.isEmpty) p.numero = await generaNumero(t);
+        if (p.uid.isEmpty) p.uid = nuovoUid();
         p.createdAt = ora;
         p.updatedAt = ora;
         p.id = await t.insert('preventivi', p.perDb(conId: false));
@@ -297,7 +358,10 @@ class Archivio extends ChangeNotifier {
   }
 
   Future<void> eliminaPreventivo(Preventivo p) async {
-    await db.delete('preventivi', where: 'id = ?', whereArgs: [p.id]); // le righe vanno via con lui
+    await db.transaction((t) async {
+      await t.delete('preventivi', where: 'id = ?', whereArgs: [p.id]); // le righe vanno via con lui
+      await segnaEliminato(t, p.uid);
+    });
     await ricarica();
     _modificato([Dominio.preventivi]);
   }
@@ -320,8 +384,10 @@ class Archivio extends ChangeNotifier {
   /// (altrimenti i preventivi resterebbero senza cliente). Restituisce quanti ne ha tenuti così.
   Future<int> sostituisciClienti(List<Cliente> nuovi) async {
     var tenuti = 0;
+    final ora = adesso();
     await db.transaction((t) async {
       final ids = {for (final c in nuovi) c.id};
+      final uidDi = {for (final r in await t.query('clienti', columns: ['id', 'uid'])) r['id'] as int: '${r['uid']}'};
       final conPreventivi = {
         for (final r in await t.rawQuery('SELECT DISTINCT clienteId FROM preventivi')) (r['clienteId'] as num).toInt()
       };
@@ -332,9 +398,17 @@ class Archivio extends ChangeNotifier {
           tenuti++;
         } else {
           await t.delete('clienti', where: 'id = ?', whereArgs: [id]);
+          await segnaEliminato(t, uidDi[id] ?? '', ora);
         }
       }
+      final morti = {for (final r in await t.query('eliminati', columns: ['uid'])) r['uid'] as String};
       for (final c in nuovi) {
+        if (c.uid.isEmpty) c.uid = uidDi[c.id] ?? nuovoUid();
+        // tornato dal file dopo essere stato cancellato: diventa la modifica più recente, anche per gli altri dispositivi
+        if (morti.contains(c.uid)) {
+          c.updatedAt = ora;
+          await t.delete('eliminati', where: 'uid = ?', whereArgs: [c.uid]);
+        }
         if (presenti.contains(c.id)) {
           await t.update('clienti', c.perDb(conId: false), where: 'id = ?', whereArgs: [c.id]);
         } else {
@@ -359,7 +433,22 @@ class Archivio extends ChangeNotifier {
     final idArticoli = {for (final r in await db.query('articoli', columns: ['id'])) r['id'] as int};
     final idPrev = {for (final p in prev) p.id};
     var saltati = 0;
+    final ora = adesso();
     await db.transaction((t) async {
+      final prima = {for (final r in await t.query('preventivi', columns: ['id', 'uid'])) r['id'] as int: '${r['uid']}'};
+      final morti = {for (final r in await t.query('eliminati', columns: ['uid'])) r['uid'] as String};
+      for (final p in prev) {
+        if (p.uid.isEmpty) p.uid = prima[p.id] ?? nuovoUid();
+        // tornato dal file dopo essere stato cancellato: diventa la modifica più recente
+        if (morti.contains(p.uid)) {
+          p.updatedAt = ora;
+          await t.delete('eliminati', where: 'uid = ?', whereArgs: [p.uid]);
+        }
+      }
+      final restano = {for (final p in prev) p.uid};
+      for (final u in prima.values) {
+        if (!restano.contains(u)) await segnaEliminato(t, u, ora);
+      }
       await t.delete('righe_preventivo');
       await t.delete('preventivi');
       await t.delete('movimenti_magazzino');
@@ -372,6 +461,7 @@ class Archivio extends ChangeNotifier {
       }
       for (final m in mov) {
         if (idArticoli.contains(m.articoloId)) {
+          if (m.uid.isEmpty) m.uid = nuovoUid();
           b.insert('movimenti_magazzino', m.perDb());
         } else {
           saltati++;

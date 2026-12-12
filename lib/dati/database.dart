@@ -1,13 +1,19 @@
 // Database di tk-clienti: è LO STESSO FILE della versione Kotlin (tk_clienti.db, schema 3 di Room),
 // così chi aggiorna ritrova clienti, articoli, preventivi e movimenti senza fare niente.
+// Schema 4 (sincronizzazione con Google Drive): un codice unico «uid» per clienti, preventivi e movimenti, uguale
+// su tutti i dispositivi, e la tabella «eliminati» (le cancellazioni non devono ricomparire da un altro dispositivo).
+// Schema 5 (coppia con tk-note): «rifNote» nel cliente, l'uid della sua cartella in tk-note.
+// Schema 6: «campi», gli altri dati del cliente (Vettura, Targa, Km…) in righe «Nome: valore», come in tk-note.
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 const nomeDatabase = 'tk_clienti.db';
-const versioneDatabase = 3;
+const versioneDatabase = 6;
 
-/// Schema identico a quello creato da Room alla versione 3 (per chi installa da zero).
-const _schema = [
+/// Schema identico a quello creato da Room alla versione 3 (per chi installa da zero), più le aggiunte del 4.
+const _schema = [..._schema3, ..._schema4, ..._schema5, ..._schema6];
+
+const _schema3 = [
   'CREATE TABLE IF NOT EXISTS clienti (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, nome TEXT NOT NULL, '
       'cognome TEXT NOT NULL, telefono TEXT NOT NULL, email TEXT NOT NULL, piva TEXT NOT NULL, '
       'codiceFiscale TEXT NOT NULL, codiceSdi TEXT NOT NULL, pec TEXT NOT NULL, indirizzo TEXT NOT NULL, '
@@ -40,6 +46,27 @@ const _schema = [
   'CREATE INDEX IF NOT EXISTS index_movimenti_magazzino_data ON movimenti_magazzino (data)',
 ];
 
+/// Aggiunte dello schema 4: codice unico (gli articoli si riconoscono già dal codice) e cancellazioni.
+const _schema4 = [
+  "ALTER TABLE clienti ADD COLUMN uid TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE preventivi ADD COLUMN uid TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE movimenti_magazzino ADD COLUMN uid TEXT NOT NULL DEFAULT ''",
+  'CREATE TABLE IF NOT EXISTS eliminati (uid TEXT PRIMARY KEY NOT NULL, quando INTEGER NOT NULL)',
+];
+
+/// Aggiunta dello schema 5: il legame con la cartella del cliente in tk-note.
+const _schema5 = ["ALTER TABLE clienti ADD COLUMN rifNote TEXT NOT NULL DEFAULT ''"];
+
+/// Aggiunta dello schema 6: gli altri dati del cliente.
+const _schema6 = ["ALTER TABLE clienti ADD COLUMN campi TEXT NOT NULL DEFAULT ''"];
+
+/// Dà un uid a chi non ce l'ha (dopo la migrazione e, per sicurezza, a ogni apertura).
+Future<void> assegnaUid(DatabaseExecutor db) async {
+  for (final t in ['clienti', 'preventivi', 'movimenti_magazzino']) {
+    await db.execute("UPDATE $t SET uid = lower(hex(randomblob(16))) WHERE uid = ''");
+  }
+}
+
 /// Le migrazioni della versione Kotlin, per un telefono rimasto a una versione vecchia.
 Future<void> _migra(Database db, int da) async {
   if (da < 2) {
@@ -50,6 +77,25 @@ Future<void> _migra(Database db, int da) async {
     // 2 → 3: commissione agente per cliente e «fotografia» nel preventivo
     await db.execute('ALTER TABLE clienti ADD COLUMN commissionePerc REAL NOT NULL DEFAULT -1');
     await db.execute('ALTER TABLE preventivi ADD COLUMN commissionePerc REAL NOT NULL DEFAULT -1');
+  }
+  if (da < 4) {
+    // tutte «IF NOT EXISTS»: crea solo le tabelle che mancassero
+    for (final s in _schema3) {
+      await db.execute(s);
+    }
+    for (final s in _schema4) {
+      await db.execute(s);
+    }
+  }
+  if (da < 5) {
+    for (final s in _schema5) {
+      await db.execute(s);
+    }
+  }
+  if (da < 6) {
+    for (final s in _schema6) {
+      await db.execute(s);
+    }
   }
 }
 
@@ -69,6 +115,7 @@ Future<Database> apriDatabase({String? percorso, DatabaseFactory? fabbrica}) asy
         }
       },
       onUpgrade: (db, da, _) => _migra(db, da),
+      onOpen: assegnaUid,
     ),
   );
 }

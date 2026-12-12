@@ -2,6 +2,7 @@
 // Clienti, listino prodotti con magazzino, preventivi in PDF, commissioni agente;
 // si sincronizza con i file collegati su Drive o Dropbox.
 // Copyright (C) 2026 Pietro De Filippis (TecnikGeek) — AGPL-3.0-or-later, vedi COPYING
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
@@ -15,6 +16,7 @@ import 'app.dart';
 import 'dati/archivio.dart';
 import 'dati/coppia.dart';
 import 'dati/database.dart';
+import 'dati/drive.dart';
 import 'dati/impostazioni.dart';
 import 'dati/sincronia.dart';
 import 'schermate/coppia.dart';
@@ -48,7 +50,11 @@ Future<void> _inizializza() async {
   archivio = Archivio(await apriDatabase());
   await archivio.ricarica();
   sincronia = Sincronia(archivio, impostazioni);
-  archivio.onModifica = sincronia.pianifica;
+  archivio.onModifica = (d) {
+    sincronia.pianifica(d);
+    regista.fraPoco();
+  };
+  if (impostazioni.drive) regista.cambia(sincronizzaDrive);
 }
 
 /// Al primo avvio della versione Flutter copia il database della versione Kotlin (una volta sola):
@@ -109,7 +115,7 @@ class AppClienti extends StatelessWidget {
         builder: (_, figlio) => GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-          child: figlio,
+          child: ColonnaTablet(child: figlio),
         ),
         title: 'tk-clienti',
         debugShowCheckedModeBanner: false,
@@ -137,7 +143,8 @@ class AppClienti extends StatelessWidget {
       );
 }
 
-/// Secondo piano → salva subito i file in attesa; di nuovo in primo piano → scarica se un altro telefono ha salvato.
+/// Secondo piano → salva subito i file in attesa e manda le modifiche a Google Drive; di nuovo in primo piano →
+/// scarica se un altro telefono ha salvato. Con l'app aperta guarda le novità degli altri dispositivi ogni 30 secondi.
 class _CicloVita extends StatefulWidget {
   const _CicloVita({required this.child});
 
@@ -149,6 +156,21 @@ class _CicloVita extends StatefulWidget {
 
 class _CicloVitaState extends State<_CicloVita> {
   late final AppLifecycleListener _ascolto;
+  Timer? _giro;
+
+  void _avviaGiro() {
+    _giro?.cancel();
+    _giro = Timer.periodic(const Duration(seconds: 30), (_) => regista.subito());
+  }
+
+  Future<void> _rientro() async {
+    await regista.subito();
+    // a telefono appena acceso Google a volte non dà ancora l'accesso: si riprova dopo pochi secondi
+    if (regista.attiva && regista.esito != 'Tutto OK') {
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await regista.subito();
+    }
+  }
 
   @override
   void initState() {
@@ -158,13 +180,24 @@ class _CicloVitaState extends State<_CicloVita> {
           if (mounted) arrivoDaTkNote(context, m);
         }));
     _ascolto = AppLifecycleListener(
-      onHide: () => sincronia.salvaInAttesa(),
-      onResume: () => sincronia.inPrimoPiano(),
+      onHide: () {
+        _giro?.cancel();
+        regista.inUscita();
+        sincronia.salvaInAttesa();
+      },
+      onResume: () {
+        sincronia.inPrimoPiano();
+        _rientro();
+        _avviaGiro();
+      },
     );
+    _avviaGiro();
+    _rientro().ignore();
   }
 
   @override
   void dispose() {
+    _giro?.cancel();
     _ascolto.dispose();
     super.dispose();
   }

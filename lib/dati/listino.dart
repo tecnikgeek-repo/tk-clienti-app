@@ -25,10 +25,12 @@ class LetturaListino {
 }
 
 /// Legge il file del listino in base all'estensione. [esistenti] = articoli attuali per codice.
-LetturaListino leggiListino(Uint8List dati, String nomeFile, Map<String, Articolo> esistenti) {
+/// [origine] = di quale listino sono gli articoli (quello principale o un listino in più).
+LetturaListino leggiListino(Uint8List dati, String nomeFile, Map<String, Articolo> esistenti,
+    {String origine = origineListino}) {
   final nome = nomeFile.toLowerCase();
-  if (nome.endsWith('.xlsx')) return leggiXlsx(dati, esistenti);
-  if (nome.endsWith('.csv')) return leggiCsv(dati, esistenti);
+  if (nome.endsWith('.xlsx')) return leggiXlsx(dati, esistenti, origine: origine);
+  if (nome.endsWith('.csv')) return leggiCsv(dati, esistenti, origine: origine);
   return LetturaListino(const [], const {}, 0, ['Estensione non riconosciuta (serve .xlsx o .csv)']);
 }
 
@@ -39,7 +41,13 @@ double _numero(String s, double predefinito) {
   return double.tryParse(t) ?? (RegExp(r'\d').hasMatch(t) ? leggiNumero(t) : predefinito);
 }
 
+/// Un articolo che questo listino non deve toccare: quello aggiunto a mano, e per il listino principale
+/// quello che arriva da un listino in più (l'ultimo listino importato vince).
+bool _salta(Articolo? e, String origine) =>
+    e != null && (e.origine == origineManuale || (origine == origineListino && daAltroListino(e.origine)));
+
 Articolo _componi({
+  required String origine,
   required String codice,
   required Articolo? e,
   required String descrizione,
@@ -61,7 +69,7 @@ Articolo _componi({
       unitaMisura: e?.unitaMisura ?? 'PZ',
       categoria: e?.categoria ?? '',
       note: e?.note ?? '',
-      origine: origineListino,
+      origine: origine,
       createdAt: e?.createdAt ?? adesso(),
       updatedAt: adesso(),
     );
@@ -82,7 +90,7 @@ int _colonna(String? rif) {
   return n - 1;
 }
 
-LetturaListino leggiXlsx(Uint8List dati, Map<String, Articolo> esistenti) {
+LetturaListino leggiXlsx(Uint8List dati, Map<String, Articolo> esistenti, {String origine = origineListino}) {
   final List<List<String>> righe;
   try {
     final zip = ZipDecoder().decodeBytes(dati);
@@ -166,9 +174,10 @@ LetturaListino leggiXlsx(Uint8List dati, Map<String, Articolo> esistenti) {
     if (codice.isEmpty) continue;
     visti.add(codice);
     final e = esistenti[codice];
-    if (e != null && e.origine == origineManuale) continue; // aggiunto a mano: resta il suo
+    if (_salta(e, origine)) continue; // aggiunto a mano (o di un altro listino): resta il suo
     final listino = iListino >= 0 ? _numero(cella(r, iListino), e?.prezzoListino ?? 0) : (e?.prezzoListino ?? 0);
     perCodice[codice] = _componi(
+      origine: origine,
       codice: codice,
       e: e,
       descrizione: iDescr >= 0 ? cella(r, iDescr).trim() : (e?.descrizione ?? ''),
@@ -209,7 +218,7 @@ List<String> _campiCsv(String riga, String sep) {
 
 /// CSV con intestazione: codice;descrizione;prezzo_listino;prezzo_rivenditore;ean13;pagina;giacenza
 /// (punto e virgola come Excel italiano, oppure virgola).
-LetturaListino leggiCsv(Uint8List dati, Map<String, Articolo> esistenti) {
+LetturaListino leggiCsv(Uint8List dati, Map<String, Articolo> esistenti, {String origine = origineListino}) {
   var testo = utf8.decode(dati, allowMalformed: true);
   if (testo.startsWith('﻿')) testo = testo.substring(1);
   final errori = <String>[];
@@ -240,9 +249,10 @@ LetturaListino leggiCsv(Uint8List dati, Map<String, Articolo> esistenti) {
     }
     visti.add(codice);
     final e = esistenti[codice];
-    if (e != null && e.origine == origineManuale) continue;
+    if (_salta(e, origine)) continue;
     String oppure(String v, String altro) => v.trim().isEmpty ? altro : v;
     perCodice[codice] = _componi(
+      origine: origine,
       codice: codice,
       e: e,
       descrizione: oppure(cella('descrizione'), e?.descrizione ?? ''),

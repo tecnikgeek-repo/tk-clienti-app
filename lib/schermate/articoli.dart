@@ -189,6 +189,10 @@ class _RigaArticolo extends StatelessWidget {
                   style: const TextStyle(color: accentoScuro, fontSize: 14, fontWeight: FontWeight.w800)),
             ),
             if (a.origine == origineManuale) ...[const Pilla('a mano', ambra, piena: false), const SizedBox(width: 6)],
+            if (daAltroListino(a.origine)) ...[
+              Flexible(child: Pilla(nomeAltroListino(a.origine), ambraScuro, piena: false)),
+              const SizedBox(width: 6),
+            ],
             if (a.giacenza != 0)
               Pilla('${numero(a.giacenza)} ${a.unitaMisura}', a.giacenza > 0 ? verde : rosso, piena: false),
           ]),
@@ -318,7 +322,7 @@ class _SchermataArticoloState extends State<SchermataArticolo> {
           child: ListView(
             padding: EdgeInsets.fromLTRB(14, 14, 14, spazioFondo(context)),
             children: [
-              if (!_nuovo && _a.origine == origineListino)
+              if (!_nuovo && daListino(_a.origine))
                 Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(12),

@@ -15,6 +15,7 @@ import 'package:tkclienti/dati/file_collegati.dart';
 import 'package:tkclienti/dati/impostazioni.dart';
 import 'package:tkclienti/dati/modelli.dart';
 import 'package:tkclienti/dati/sincronia.dart';
+import 'package:tkclienti/schermate/accettazione.dart';
 import 'package:tkclienti/schermate/andamento.dart';
 import 'package:tkclienti/schermate/articoli.dart';
 import 'package:tkclienti/schermate/clienti.dart';
@@ -68,7 +69,7 @@ void main() {
     late int idCliente, idPrev;
     await t.runAsync(() async {
       await caricaCaratteri();
-      SharedPreferences.setMockInitialValues({'cifre_nascoste': false});
+      SharedPreferences.setMockInitialValues({'cifre_nascoste': false, 'settore': 'auto', 'settore_chiesto': true});
       impostazioni = await Impostazioni.carica();
       await impostazioni.salvaCommissione(const ConfigCommissione(percentualeDefault: 5));
       await impostazioni.salvaFile(
@@ -80,7 +81,8 @@ void main() {
       sincronia = Sincronia(archivio, impostazioni);
       idCliente = await archivio.salvaCliente(Cliente(
           nome: 'Mario', cognome: 'Rossi', telefono: '333 1234567', email: 'mario@rossi.it', citta: 'Napoli',
-          provincia: 'NA', indirizzo: 'Via Roma 1', cap: '80100', piva: '01234567890', tag: 'AZIENDA'));
+          provincia: 'NA', indirizzo: 'Via Roma 1', cap: '80100', piva: '01234567890', tag: 'AZIENDA',
+          campi: 'Targa: AB123CD\nModello: Fiat Panda 1.2\nKm: 125.000'));
       await archivio.salvaCliente(Cliente(nome: 'Anna', cognome: 'Bianchi', telefono: '347 7654321', citta: 'Salerno'));
       await archivio.salvaCliente(Cliente(cognome: 'Idraulica Esposito srl', email: 'info@esposito.it', commissionePerc: 8));
       await archivio.salvaArticolo(Articolo(
@@ -105,6 +107,9 @@ void main() {
     await _scatta(t, const SchermataClienti(), 'clienti');
     await _scatta(t, SchermataCliente(idCliente), 'cliente');
     await _scatta(t, const SchermataModificaCliente(), 'cliente-modulo');
+    await _scatta(t, SchermataModificaCliente(cliente: archivio.cliente(idCliente)), 'cliente-modifica', alto: 2600);
+    await _scatta(t, const SchermataAccettazione(), 'accettazione', alto: 2200);
+    await _scatta(t, SchermataAccettazione(cliente: archivio.cliente(idCliente)), 'accettazione-cliente', alto: 2200);
     await _scatta(t, const SchermataArticoli(), 'articoli');
     await _scatta(t, const SchermataArticolo(), 'articolo');
     await _scatta(t, SchermataPreventivo(idPrev), 'preventivo', alto: 2300);
@@ -112,5 +117,14 @@ void main() {
     await _scatta(t, const SchermataPreventivi(), 'preventivi');
     await _scatta(t, const SchermataAndamento(), 'andamento', alto: 1900);
     await _scatta(t, const SchermataImpostazioni(), 'impostazioni', alto: 3600);
+    // con Google Drive collegato: stato della sincronizzazione, clienti e preventivi diventano Importa / Esporta
+    await t.runAsync(() async {
+      await impostazioni.impostaDrive(true, account: 'officina.esposito@gmail.com');
+      await impostazioni.impostaEsitoDrive(DateTime.now().millisecondsSinceEpoch, 1,
+          DateTime.now().subtract(const Duration(minutes: 3)).millisecondsSinceEpoch);
+    });
+    regista.esito = 'Tutto OK';
+    await _scatta(t, const SchermataImpostazioni(), 'impostazioni-drive', alto: 3000);
+    await t.runAsync(() => impostazioni.impostaDrive(false));
   });
 }

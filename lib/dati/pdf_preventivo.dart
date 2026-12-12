@@ -1,10 +1,12 @@
 // PDF del preventivo, uguale a quello della versione Kotlin (PreventivoPdfGenerator): A4, intestazione con
 // logo valigetta, box destinatario, tabella righe a righe alterne, box totali, note, pagamento, piè di pagina.
 // Pensato per la stampa: niente fondi pieni di colore, solo righe e bordi blu.
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 
+import 'campi_cliente.dart';
 import 'formati.dart';
 import 'modelli.dart';
 
@@ -229,13 +231,13 @@ void _blocchetto(_Tela t, double x, double y, String etichetta, String valore, {
   t.testo(valore, x, y + 16, accento ? 16 : 13, bold: true, colore: accento ? _accento : _testo);
 }
 
-double _destinatario(_Tela t, double y0, Cliente c) {
+double _destinatario(_Tela t, double y0, Cliente c, {String titolo = 'DESTINATARIO'}) {
   const h = 90.0;
   t.rettTondo(_margX, y0, _contW, h, 8, _zebra);
   t.rettTondo(_margX, y0, _contW, h, 8, _bordo, pieno: false);
   t.rett(_margX, y0, 3, h, _accento);
   const x = _margX + 16;
-  t.testo('DESTINATARIO', x, y0 + 16, 8.5, bold: true, colore: _accento, spaziatura: .15);
+  t.testo(titolo, x, y0 + 16, 8.5, bold: true, colore: _accento, spaziatura: .15);
   t.testo(c.nominativo.isEmpty ? '(senza nome)' : c.nominativo, x, y0 + 34, 15, bold: true, spaziatura: -.01);
   var r = y0 + 50;
   for (final riga in [
@@ -334,4 +336,158 @@ void _piede(_Tela t, int pagina, int totale, Intestazione it) {
   t.testo(parti, _pagW / 2, _pagH - 22, 8.5, colore: _tenue, a: _Alline.centro);
   t.testo(it.noteFooter, _pagW / 2, _pagH - 10, 8.5, colore: _tenue, a: _Alline.centro);
   t.testo('PAG. $pagina / $totale', _pagW - _margX, _pagH - 22, 8, bold: true, colore: _tenue, a: _Alline.dx, spaziatura: .1);
+}
+
+// ───────────────────────── accettazione ─────────────────────────
+
+/// Nome del file: «Accettazione_2026-12-12_Rossi.pdf» (in tk-note lo stesso nome dello stesso giorno si aggiorna).
+String nomeFileAccettazione(Cliente c, DateTime data) {
+  final chi = (c.cognome.trim().isEmpty ? c.nome : c.cognome).trim().replaceAll(' ', '_');
+  final pulito = chi.replaceAll(RegExp(r'[\\/:*?"<>|]'), '');
+  String due(int n) => n.toString().padLeft(2, '0');
+  return 'Accettazione_${data.year}-${due(data.month)}-${due(data.day)}_$pulito.pdf';
+}
+
+/// L'accettazione da far firmare: intestazione dell'attività, cliente, i suoi dati (la vettura), i lavori richiesti
+/// e lo spazio per la firma. Stessa grafica del preventivo.
+Future<Uint8List> creaPdfAccettazione(
+  Cliente c,
+  List<Campo> dati,
+  List<String> lavori,
+  Intestazione it, {
+  required DateTime data,
+  String problema = '',
+  String titoloDati = 'Altri dati',
+  required ByteData fontNormale,
+  required ByteData fontGrassetto,
+}) async {
+  final doc = PdfDocument();
+  final normale = PdfTtfFont(doc, fontNormale);
+  final grassetto = PdfTtfFont(doc, fontGrassetto);
+  const formato = PdfPageFormat(_pagW, _pagH);
+  final pagine = <_Tela>[];
+  _Tela nuova() {
+    final t = _Tela(PdfPage(doc, pageFormat: formato).getGraphics(), normale, grassetto);
+    pagine.add(t);
+    return t;
+  }
+
+  var t = nuova();
+  var y = _testataAccettazione(t, it, data);
+  y = _destinatario(t, y, c, titolo: 'CLIENTE');
+  final compilati = [for (final d in dati) if (d.valore.trim().isNotEmpty) d];
+  if (compilati.isNotEmpty) {
+    y += 22;
+    t.testo(titoloDati.toUpperCase(), _margX, y, 8.5, bold: true, colore: _accento, spaziatura: .15);
+    y += 8;
+    // due colonne di «nome / valore»
+    const larg = _contW / 2;
+    for (var i = 0; i < compilati.length; i += 2) {
+      for (var k = 0; k < 2 && i + k < compilati.length; k++) {
+        final d = compilati[i + k];
+        final x = _margX + k * larg;
+        t.testo(d.nome.toUpperCase(), x, y + 14, 7.5, bold: true, colore: _tenue, spaziatura: .1);
+        t.testo(d.valore.trim(), x, y + 29, 12, bold: true);
+      }
+      y += 36;
+    }
+  }
+  // il problema che racconta il cliente; vuoto = spazio per scriverlo a mano
+  y += 22;
+  t.testo('PROBLEMA RIFERITO DAL CLIENTE', _margX, y, 8.5, bold: true, colore: _accento, spaziatura: .15);
+  y += 8;
+  final problemaRighe = [
+    for (final r in problema.trim().split('\n'))
+      if (r.trim().isNotEmpty) ..._aCapo(r.trim(), 95)
+  ];
+  final hp = math.max(54.0, 12 + problemaRighe.length * 13.0 + 8);
+  t.rettTondo(_margX, y, _contW, hp, 4, _bordo, pieno: false, spessore: 1);
+  for (var i = 0; i < problemaRighe.length; i++) {
+    t.testo(problemaRighe[i], _margX + 10, y + 18 + i * 13, 10);
+  }
+  y += hp + 24;
+  // lavori e ricambi: i lavori da fare, poi righe vuote da riempire a penna (ricambi, ore, prezzi)
+  t.testo('LAVORI E RICAMBI', _margX, y, 8.5, bold: true, colore: _accento, spaziatura: .15);
+  y = _testaLavori(t, y + 4);
+  const fondo = _pagH - _margGiu - 140; // sotto: totale e firma
+  for (final l in lavori.where((l) => l.trim().isNotEmpty)) {
+    final righe = _aCapo(l.trim(), 52);
+    final h = math.max(22.0, 10 + righe.length * 12.0 + 6);
+    if (y + h > _pagH - _margGiu - 20) {
+      t = nuova();
+      y = _testaLavori(t, _testataAccettazione(t, it, data, ridotta: true));
+    }
+    _rigaLavori(t, y, h);
+    for (var i = 0; i < righe.length; i++) {
+      t.testo(righe[i], _margX + 8, y + 15 + i * 12, 10);
+    }
+    y += h;
+  }
+  // almeno tre righe vuote prima del totale: se non ci stanno, si continua su un'altra pagina
+  if (y + 3 * 22 > fondo) {
+    t = nuova();
+    y = _testaLavori(t, _testataAccettazione(t, it, data, ridotta: true));
+  }
+  while (y + 22 <= fondo) {
+    _rigaLavori(t, y, 22);
+    y += 22;
+  }
+  // il totale resta in bianco: si scrive a penna quando il lavoro è finito
+  const larg = 200.0;
+  t.rettTondo(_pagW - _margX - larg, y + 14, larg, 34, 6, _navy, pieno: false, spessore: 1.2);
+  t.testo('TOTALE', _pagW - _margX - larg + 14, y + 35, 11, bold: true, colore: _navy, spaziatura: .12);
+  const yf = _pagH - _margGiu - 40;
+  t.testo('DATA', _margX, yf - 22, 8, bold: true, colore: _tenue, spaziatura: .12);
+  t.testo(dataLunga(data.millisecondsSinceEpoch), _margX, yf, 11, bold: true);
+  t.linea(_margX, yf + 6, _margX + 170, yf + 6, .8, _testo2);
+  const xf = _pagW - _margX - 230;
+  t.testo('FIRMA DEL CLIENTE PER ACCETTAZIONE', xf, yf - 22, 8, bold: true, colore: _tenue, spaziatura: .12);
+  t.linea(xf, yf + 6, _pagW - _margX, yf + 6, .8, _testo2);
+  for (var i = 0; i < pagine.length; i++) {
+    _piede(pagine[i], i + 1, pagine.length, it);
+  }
+  return doc.save();
+}
+
+// colonne della tabella dei lavori: descrizione larga, poi quantità, prezzo, importo (vuote, da scrivere)
+const _lavQ = _margX + 300.0, _lavP = _margX + 360.0, _lavI = _margX + 440.0;
+
+double _testaLavori(_Tela t, double y0) {
+  const h = 22.0;
+  void titolo(String s, double x) => t.testo(s, x, y0 + 14, 8.5, bold: true, colore: _navy, spaziatura: .12);
+  titolo('DESCRIZIONE', _margX + 8);
+  titolo('Q.TÀ', _lavQ + 8);
+  titolo('PREZZO', _lavP + 8);
+  titolo('IMPORTO', _lavI + 8);
+  t.linea(_margX, y0 + h, _margX + _contW, y0 + h, 1.5, _accento);
+  return y0 + h;
+}
+
+void _rigaLavori(_Tela t, double y0, double h) {
+  for (final x in [_lavQ, _lavP, _lavI]) {
+    t.linea(x, y0, x, y0 + h, .5, _bordo);
+  }
+  t.linea(_margX, y0 + h, _margX + _contW, y0 + h, .5, _bordo);
+}
+
+double _testataAccettazione(_Tela t, Intestazione it, DateTime data, {bool ridotta = false}) {
+  const banda = 80.0;
+  t.logo(_margX, _margSu, 28);
+  t.testo(it.ragioneSociale.trim().isEmpty ? 'La tua attività' : it.ragioneSociale, _margX + 38, _margSu + 13, 13,
+      bold: true, spaziatura: .02);
+  if (!ridotta) {
+    final info = [
+      it.indirizzo,
+      '${it.cap} ${it.citta} ${it.provincia}'.trim(),
+      if (it.telefono.trim().isNotEmpty) 'T ${it.telefono}',
+      it.email,
+    ].where((s) => s.trim().isNotEmpty).join(' · ');
+    t.testo(info, _margX + 38, _margSu + 26, 9, colore: _testo2);
+    if (it.piva.trim().isNotEmpty) t.testo('P.IVA ${it.piva}', _margX + 38, _margSu + 38, 9, colore: _testo2);
+  }
+  t.testo('ACCETTAZIONE', _pagW - _margX, _margSu + 16, 22, bold: true, colore: _navy, a: _Alline.dx, spaziatura: .08);
+  t.testo(dataLunga(data.millisecondsSinceEpoch), _pagW - _margX, _margSu + 34, 13, bold: true, colore: _accento,
+      a: _Alline.dx);
+  t.linea(_margX, banda, _pagW - _margX, banda, 2, _accento);
+  return banda + (ridotta ? 16 : 22);
 }

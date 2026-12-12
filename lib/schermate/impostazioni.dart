@@ -1,6 +1,6 @@
-// Impostazioni: commissione agente, i tre file collegati (listino, clienti, preventivi) e intestazione del PDF.
-// L'app parte vuota: i dati arrivano dai file collegati su Drive o Dropbox; se al collegamento il telefono
-// è vuoto, li importa da sola. Poi ogni file si sincronizza da solo.
+// Impostazioni: Google Drive, commissione agente, listino, clienti, preventivi e intestazione del PDF.
+// Con Google Drive collegato tutti i dati restano uguali su tutti i dispositivi dello stesso account; i file di
+// clienti e preventivi diventano Importa / Esporta. Senza Drive restano i file collegati di prima (Android).
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,12 +9,18 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
+import '../dati/coppia_nuvola.dart';
+import '../dati/coppia.dart';
+import '../dati/drive.dart';
+import 'accettazione.dart';
+import 'cartella_drive.dart';
 import '../dati/file_collegati.dart';
 import '../dati/formati.dart';
 import '../dati/impostazioni.dart';
 import '../dati/modelli.dart';
 import '../dati/sincronia.dart';
 import '../tema.dart';
+import 'coppia.dart';
 
 class SchermataImpostazioni extends StatefulWidget {
   const SchermataImpostazioni({super.key});
@@ -63,6 +69,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
   Future<void> _salvaCommissione() async {
     await impostazioni.salvaCommissione(
         ConfigCommissione(percentualeDefault: leggiNumero(_perc.text), baseCalcolo: _base));
+    regista.fraPoco();
     if (mounted) avviso(context, 'Commissione salvata');
   }
 
@@ -72,9 +79,153 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     final j = {for (final e in _campi.entries) e.key: e.value.text.trim()};
     j['provincia'] = (j['provincia'] ?? '').toUpperCase();
     await impostazioni.salvaIntestazione(Intestazione.daJson(j));
-    // l'intestazione viaggia nel file dei clienti
+    // l'intestazione viaggia nel file dei clienti e con Google Drive
     sincronia.pianifica(Dominio.clienti);
+    regista.fraPoco();
     if (mounted) avviso(context, 'Intestazione salvata');
+  }
+
+  // ───────────────────────── Google Drive ─────────────────────────
+
+  bool _driveOccupato = false;
+
+  Future<void> _collegaDrive() async {
+    final collegati = [Dominio.clienti, Dominio.preventivi].where((d) => impostazioni.file(d).collegato).toList();
+    final si = await conferma(
+        context,
+        'Collegare Google Drive?',
+        'Clienti, preventivi, listino e intestazione vengono salvati in una cartella del tuo Google Drive che crei o '
+            'scegli subito dopo, e restano uguali su tutti i telefoni e i computer collegati allo stesso account. '
+            'tk-clienti non vede gli altri tuoi file.${collegati.isEmpty ? '' : '\n\nI file collegati di clienti e preventivi non serviranno più: restano '
+                'dove sono e potrai sempre importarli o esportarli.'}',
+        si: 'Collega',
+        pericolo: false);
+    if (!si || !mounted) return;
+    setState(() => _driveOccupato = true);
+    try {
+      // prima si salvano nei file le modifiche in attesa, così il file collegato resta completo
+      await sincronia.salvaInAttesa();
+      final email = await AccessoGoogle.collega();
+      if (email == null || !mounted) return;
+      final scelta = await chiediCartellaAlCollegamento(context, app: 'tk-clienti');
+      await impostazioni.impostaDrive(true, account: email);
+      for (final d in collegati) {
+        await impostazioni.scollega(d);
+      }
+      regista.cambia(sincronizzaDrive);
+      await sincronizzaNellaCartella('tk-clienti', scelta,
+          svuota: (d) async => sincroDrive(await getTemporaryDirectory(), d).svuota());
+      if (mounted) {
+        await _esito(
+            Esito(regista.esito == 'Tutto OK',
+                regista.esito == 'Tutto OK'
+                    ? 'Google Drive collegato: i dati sono al sicuro nella cartella «${nomeCartellaDrive()}» e arrivano '
+                        'anche sugli altri dispositivi con $email.'
+                        '${collegati.isEmpty ? '' : ' I file collegati di clienti e preventivi sono stati scollegati.'}'
+                    : regista.esito),
+            finestra: true);
+      }
+    } catch (e) {
+      if (mounted) await _esito(Esito(false, fraseErrore('Non sono riuscito a collegare Google Drive.', e)), finestra: true);
+    } finally {
+      if (mounted) setState(() => _driveOccupato = false);
+    }
+  }
+
+  Future<void> _scollegaDrive({required bool cancella}) async {
+    final ok = await conferma(
+        context,
+        cancella ? 'Cancellare i dati su Google Drive?' : 'Scollegare Google Drive?',
+        cancella
+            ? 'Quello che c\'è su questo telefono resta. Gli altri dispositivi collegati li caricheranno di nuovo: scollega prima quelli.'
+            : 'I dati restano su questo telefono e su Google Drive, ma non si sincronizzano più.',
+        si: cancella ? 'Cancella' : 'Scollega');
+    if (!ok || !mounted) return;
+    if (regista.inCorso) {
+      avviso(context, 'Sto sincronizzando: riprova fra poco.');
+      return;
+    }
+    setState(() => _driveOccupato = true);
+    try {
+      regista.cambia(null);
+      if (cancella) await sincroDrive(await getTemporaryDirectory()).svuota();
+      final coppia = await coppiaNuvola();
+      await (cancella ? coppia.svuota() : coppia.togliPresenza());
+      await AccessoGoogle.scollega();
+      await impostazioni.impostaDrive(false);
+      await impostazioni.impostaDriveCartella('', '');
+      await impostazioni.impostaEsitoDrive(0, 0, 0);
+      if (mounted) avviso(context, 'Google Drive scollegato');
+    } catch (e) {
+      regista.cambia(sincronizzaDrive);
+      if (mounted) await _esito(Esito(false, fraseErrore('Non sono riuscito a scollegare Google Drive.', e)), finestra: true);
+    } finally {
+      if (mounted) setState(() => _driveOccupato = false);
+    }
+  }
+
+  Widget _cardDrive() {
+    final occupato = _driveOccupato || regista.inCorso;
+    if (!impostazioni.drive) {
+      return CardTk(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _intestazioneCard(
+              'Google Drive',
+              'I tuoi dati uguali su tutti i telefoni e i computer, e al sicuro se cambi telefono. Si sincronizzano da soli.',
+              Icons.cloud_rounded,
+              accento,
+              _driveOccupato),
+          BottoneTk(testo: 'Collega Google Drive', icona: Icons.cloud_rounded, onTap: _driveOccupato ? null : _collegaDrive),
+        ]),
+      );
+    }
+    final altri = impostazioni.altriDispositivi;
+    return CardTk(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _intestazioneCard('Google Drive', 'Clienti, preventivi, listino e intestazione si sincronizzano da soli.',
+            Icons.cloud_done_rounded, accento, occupato),
+        if (impostazioni.driveAccount.isNotEmpty) InfoRiga('Account', impostazioni.driveAccount),
+        InfoRiga('Cartella', nomeCartellaDrive()),
+        InfoRiga('Stato', regista.inCorso ? 'Sto sincronizzando…' : (regista.esito.isEmpty ? '—' : regista.esito)),
+        InfoRiga('Ultima volta', impostazioni.ultimaSync > 0 ? dataOraCoppia(impostazioni.ultimaSync) : '—'),
+        InfoRiga(
+            'Altri dispositivi',
+            altri == 0
+                ? 'nessuno: collega gli altri con la stessa email'
+                : '$altri${impostazioni.ultimoAltri > 0 ? ', ultimo invio ${dataOraCoppia(impostazioni.ultimoAltri)}' : ''}'),
+        const SizedBox(height: 8),
+        if (regista.esito.startsWith('Ricollega')) ...[
+          BottoneTk(testo: 'Ricollega Google Drive', icona: Icons.login_rounded, onTap: occupato ? null : _collegaDrive),
+          const SizedBox(height: 8),
+        ],
+        BottoneTk(
+            testo: 'Sincronizza adesso', icona: Icons.sync_rounded, onTap: occupato ? null : () => regista.subito()),
+        const SizedBox(height: 8),
+        BottoneTk(
+            testo: 'Scegli la cartella',
+            icona: Icons.folder_open_rounded,
+            chiaro: true,
+            onTap: occupato
+                ? null
+                : () async {
+                    await scegliCartellaDrive(context,
+                        app: 'tk-clienti', svuota: (d) async => sincroDrive(await getTemporaryDirectory(), d).svuota());
+                    if (mounted) setState(() {});
+                  }),
+        const SizedBox(height: 8),
+        BottoneTk(
+            testo: 'Scollega Google Drive',
+            icona: Icons.link_off_rounded,
+            chiaro: true,
+            onTap: occupato ? null : () => _scollegaDrive(cancella: false)),
+        Center(
+          child: TextButton(
+            onPressed: occupato ? null : () => _scollegaDrive(cancella: true),
+            child: const Text('Scollega e cancella i dati su Google Drive', style: TextStyle(color: rosso)),
+          ),
+        ),
+      ]),
+    );
   }
 
   // ───────────────────────── listino ─────────────────────────
@@ -139,7 +290,10 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     if (f == null) return;
     final dati = await f.readAsBytes();
     if (d == Dominio.listino) {
-      await _prova(() => sincronia.importaListinoByte(dati, f.name));
+      // ogni file importato è un listino a sé (col nome del file): i listini di prima restano
+      await _prova(() => sincronia.importaAltroListino(dati, f.name));
+      regista.fraPoco();
+      if (mounted) setState(() => _giroListini++);
     } else {
       if (!mounted) return;
       if (!await conferma(context, 'Importare «${f.name}»?', 'I dati del telefono di questo tipo verranno sostituiti.',
@@ -160,7 +314,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([archivio, sincronia]),
+        listenable: Listenable.merge([archivio, sincronia, regista]),
         builder: (context, _) => Scaffold(
           body: Column(children: [
             TestataSemplice(titolo: 'Impostazioni', indietro: () => Navigator.pop(context)),
@@ -168,16 +322,20 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
               child: ListView(
                 padding: EdgeInsets.fromLTRB(14, 14, 14, spazioFondo(context)),
                 children: [
+                  _cardDrive(),
+                  const SizedBox(height: 12),
+                  if (Coppia.possibile) ...[const CardInCoppia(), const SizedBox(height: 12)],
                   _cardCommissione(),
                   const SizedBox(height: 12),
-                  if (!fileCollegabili) ...[_avvisoIos(), const SizedBox(height: 12)],
+                  if (!fileCollegabili && !impostazioni.drive) ...[_avvisoIos(), const SizedBox(height: 12)],
                   _cardListino(),
                   const SizedBox(height: 12),
                   _cardDati(
                     Dominio.clienti,
                     titolo: 'Clienti',
-                    descrizione:
-                        'File con la tua anagrafica clienti e l\'intestazione dei PDF. Cambiando telefono ritrovi tutto collegando lo stesso file.',
+                    descrizione: impostazioni.drive
+                        ? 'Si sincronizzano da soli con Google Drive. Qui importi un file di clienti o ne esporti una copia.'
+                        : 'File con la tua anagrafica clienti e l\'intestazione dei PDF. Cambiando telefono ritrovi tutto collegando lo stesso file.',
                     icona: Icons.people_alt_rounded,
                     colore: accento,
                     contatore: ('Clienti nel telefono', '${archivio.clienti.length}'),
@@ -186,12 +344,15 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
                   _cardDati(
                     Dominio.preventivi,
                     titolo: 'Preventivi',
-                    descrizione:
-                        'File con i tuoi preventivi, le righe e i movimenti di magazzino. Tienilo nel TUO spazio cloud personale.',
+                    descrizione: impostazioni.drive
+                        ? 'Si sincronizzano da soli con Google Drive, con le righe e i movimenti di magazzino. Qui importi un file o ne esporti una copia.'
+                        : 'File con i tuoi preventivi, le righe e i movimenti di magazzino. Tienilo nel TUO spazio cloud personale.',
                     icona: Icons.receipt_long_rounded,
                     colore: verde,
                     contatore: ('Preventivi nel telefono', '${archivio.preventivi.length}'),
                   ),
+                  const SizedBox(height: 12),
+                  _cardSettore(),
                   const SizedBox(height: 12),
                   _cardIntestazione(),
                 ],
@@ -262,6 +423,84 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
         ),
       ]);
 
+  /// Listini in più (per esempio i nuovi dei fornitori): ognuno coi suoi articoli, accanto al principale.
+  Widget _altriListini(bool occupato) => FutureBuilder<List<(String, int)>>(
+        key: ValueKey('altri-${archivio.nArticoli}-$_giroListini'),
+        future: archivio.altriListini(),
+        builder: (context, s) {
+          final l = s.data ?? const [];
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            const TitoloSezione('Altri listini'),
+            const SizedBox(height: 4),
+            Text(
+                l.isEmpty && !fileCollegabili
+                    ? 'Ogni file importato resta un listino a sé: i suoi articoli si sommano a quelli che hai già.'
+                    : l.isEmpty
+                    ? 'Hai un altro listino (per esempio i prezzi nuovi di un fornitore)? Aggiungilo: i suoi articoli si sommano a quelli che hai già.'
+                    : 'Per aggiornarne uno, aggiungi di nuovo il file con lo stesso nome.',
+                style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            for (final (origine, n) in l)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(children: [
+                  const Icon(Icons.inventory_2_outlined, color: ambraScuro, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(nomeAltroListino(origine),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: navy, fontSize: 14, fontWeight: FontWeight.w700)),
+                  ),
+                  Text('$n articoli', style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  IconButton(
+                    tooltip: 'Togli questo listino',
+                    icon: const Icon(Icons.delete_outline_rounded, color: rosso),
+                    onPressed: occupato ? null : () => _togliListino(origine, n),
+                  ),
+                ]),
+              ),
+            if (fileCollegabili) ...[
+              const SizedBox(height: 8),
+              TastoSecondario('Aggiungi un altro listino', Icons.playlist_add_rounded,
+                  occupato ? null : _aggiungiListino,
+                  colore: ambraScuro),
+            ],
+          ]);
+        },
+      );
+
+  int _giroListini = 0;
+
+  Future<void> _aggiungiListino() async {
+    final f = await FilePicker.pickFile();
+    if (f == null) return;
+    final n = f.name.toLowerCase();
+    if (!n.endsWith('.xlsx') && !n.endsWith('.csv')) {
+      if (mounted) avviso(context, 'Scegli un foglio di calcolo .xlsx o un file CSV.');
+      return;
+    }
+    final dati = await f.readAsBytes();
+    await _prova(() => sincronia.importaAltroListino(dati, f.name));
+    regista.fraPoco(); // anche sugli altri dispositivi
+    if (mounted) setState(() => _giroListini++);
+  }
+
+  Future<void> _togliListino(String origine, int n) async {
+    if (!await conferma(context, 'Togliere «${nomeAltroListino(origine)}»?',
+        'Vanno via i suoi $n articoli. Gli altri listini e gli articoli aggiunti a mano restano. I preventivi già fatti non cambiano.',
+        si: 'Togli')) {
+      return;
+    }
+    final tolti = await archivio.togliAltroListino(origine);
+    regista.fraPoco();
+    if (!mounted) return;
+    setState(() => _giroListini++);
+    avviso(context, 'Listino tolto ($tolti articoli)');
+  }
+
   Widget _cardListino() {
     final cfg = impostazioni.file(Dominio.listino);
     final occupato = sincronia.occupati.contains(Dominio.listino);
@@ -306,6 +545,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
           ),
         ] else
           BottoneTk(testo: 'Collega file esistente', icona: Icons.link_rounded, onTap: occupato ? null : _collegaListino),
+        _altriListini(occupato),
         if (archivio.nArticoli > 0)
           Center(
             child: TextButton.icon(
@@ -329,7 +569,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     return CardTk(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _intestazioneCard(titolo, descrizione, icona, colore, occupato),
-        if (!fileCollegabili) ...[
+        if (!fileCollegabili || impostazioni.drive) ...[
           InfoRiga(contatore.$1, contatore.$2),
           const SizedBox(height: 10),
           Row(children: [
@@ -372,13 +612,42 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
     );
   }
 
+  Widget _cardSettore() {
+    final s = settoreScelto;
+    return CardTk(
+      onTap: () async {
+        await scegliSettore(context);
+        if (mounted) setState(() {});
+      },
+      child: Row(children: [
+        Icon(iconaSettore(s?.icona ?? ''), color: accento, size: 26),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s == null ? 'Di cosa ti occupi?' : 'Settore: ${s.nome}',
+                style: const TextStyle(color: navy, fontSize: 15, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(
+                s == null || s.campi.isEmpty
+                    ? 'Scegli il settore: ogni cliente avrà i dati giusti per il tuo lavoro'
+                    : 'Per ogni cliente: ${s.campi.join(', ')}',
+                style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+        const Icon(Icons.chevron_right_rounded, color: grigio500),
+      ]),
+    );
+  }
+
   Widget _cardIntestazione() {
     Widget c(String chiave, String etichetta, {TextInputType? tastiera, bool maiuscole = false, int righe = 1}) =>
         campo(etichetta, _campi[chiave]!, tastiera: tastiera, tuttoMaiuscolo: maiuscole, righe: righe);
     return CardTk(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const TitoloCard('Intestazione dei preventivi PDF', icona: Icons.picture_as_pdf_rounded, colore: rosso),
-        const Text('I dati della TUA attività: compaiono in cima al PDF e in fondo. Viaggiano nel file dei clienti.',
+        const TitoloCard('La tua attività (intestazione dei PDF)', icona: Icons.picture_as_pdf_rounded, colore: rosso),
+        const Text(
+            'I dati della TUA attività: in cima e in fondo a preventivi e accettazioni. Si sincronizzano con gli altri '
+            'dispositivi e con tk-note, dove escono nelle stampe delle schede.',
             style: TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         c('ragioneSociale', 'Ragione sociale / Nome'),

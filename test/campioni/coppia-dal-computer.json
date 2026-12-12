@@ -1,0 +1,21 @@
+{
+  "presenza": {
+    "app": "tk-note",
+    "formato": 1,
+    "dispositivo": "pc",
+    "nome": "PC UFFICIO",
+    "piattaforma": "windows",
+    "versione": "1.4.0",
+    "quando": 1796461200000
+  },
+  "messaggio": {
+    "cosa": "preventivo",
+    "cliente": "{\"uid\": \"cart1\", \"rif\": \"c0ffee\", \"nome\": \"Mario Rossi\", \"telefono\": \"333 1234567\", \"email\": \"\", \"indirizzo\": \"\"}",
+    "formato": "1",
+    "id": "d4d26291cb02697f79150d8ce84f2043",
+    "da": "tk-note",
+    "a": "tk-clienti",
+    "creato": "1796461200000",
+    "dispositivo": "PC UFFICIO"
+  }
+}

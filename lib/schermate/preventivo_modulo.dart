@@ -45,6 +45,8 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
   final _iva = TextEditingController(text: '22');
   final _sconto = TextEditingController(text: '0');
   final _note = TextEditingController();
+  final _numero = TextEditingController();
+  String? _erroreNumero;
   bool _caricato = false;
   bool _salvando = false;
 
@@ -65,11 +67,16 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
         _iva.text = perCampo(_testa.ivaPercentuale);
         _sconto.text = perCampo(_testa.scontoGlobale);
         _note.text = _testa.note;
+        _numero.text = _testa.numero;
         _cliente = archivio.cliente(_testa.clienteId);
       }
-    } else if (widget.clienteId > 0) {
-      _cliente = archivio.cliente(widget.clienteId);
-      _testa.clienteId = widget.clienteId;
+    } else {
+      // il prossimo numero già scritto: si può cambiare (es. per continuare la numerazione di prima)
+      _numero.text = await archivio.generaNumero();
+      if (widget.clienteId > 0) {
+        _cliente = archivio.cliente(widget.clienteId);
+        _testa.clienteId = widget.clienteId;
+      }
     }
     if (mounted) setState(() => _caricato = true);
   }
@@ -103,12 +110,18 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
       initialDate: d,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      builder: (context, figlio) => Theme(data: temaCalendario(context), child: figlio!),
     );
     if (scelta != null) {
       // tiene l'ora del preventivo, cambia solo il giorno
       setState(() => _testa.data =
           DateTime(scelta.year, scelta.month, scelta.day, d.hour, d.minute, d.second).millisecondsSinceEpoch);
     }
+  }
+
+  void _dataDiOggi() {
+    final d = DateTime.fromMillisecondsSinceEpoch(_testa.data), o = DateTime.now();
+    setState(() => _testa.data = DateTime(o.year, o.month, o.day, d.hour, d.minute, d.second).millisecondsSinceEpoch);
   }
 
   Future<void> _aggiungiRiga() async {
@@ -124,7 +137,16 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
   Future<void> _salva() async {
     final c = _cliente;
     if (c == null || _righe.isEmpty || _salvando) return;
+    final numero = _numero.text.trim();
+    if (numero.isNotEmpty &&
+        archivio.preventivi.any((p) => p.id != _testa.id && p.numero.trim().toLowerCase() == numero.toLowerCase())) {
+      setState(() => _erroreNumero = "C'è già un preventivo con questo numero");
+      avviso(context, "C'è già il preventivo N° $numero: scegli un altro numero.");
+      return;
+    }
     setState(() => _salvando = true);
+    // vuoto = il prossimo numero, come prima
+    _testa.numero = numero.isEmpty && _testa.id != 0 ? await archivio.generaNumero() : numero;
     final (imponibile, iva, totale) = _totali;
     _testa
       ..clienteId = c.id
@@ -190,6 +212,19 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
               ),
               const SizedBox(height: 12),
               CardTk(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const TitoloCard('Numero del preventivo', icona: Icons.tag_rounded),
+                  campo('Numero', _numero,
+                      suggerimento: 'Es. 2026-001',
+                      errore: _erroreNumero,
+                      sotto: 0,
+                      onChanged: (_) {
+                        if (_erroreNumero != null) setState(() => _erroreNumero = null);
+                      }),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              CardTk(
                 onTap: _scegliData,
                 child: Row(children: [
                   Container(
@@ -206,6 +241,13 @@ class _SchermataModuloPreventivoState extends State<SchermataModuloPreventivo> {
                           style: const TextStyle(color: navy, fontSize: 15.5, fontWeight: FontWeight.w800)),
                     ]),
                   ),
+                  // un tocco per rimettere la data di oggi
+                  if (!DateUtils.isSameDay(DateTime.fromMillisecondsSinceEpoch(_testa.data), DateTime.now()))
+                    TextButton(
+                      onPressed: _dataDiOggi,
+                      style: TextButton.styleFrom(foregroundColor: accento, visualDensity: VisualDensity.compact),
+                      child: const Text('Oggi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ),
                   const Text('Cambia', style: TextStyle(color: accento, fontSize: 13, fontWeight: FontWeight.w800)),
                 ]),
               ),

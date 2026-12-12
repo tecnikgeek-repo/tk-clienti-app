@@ -9,9 +9,11 @@ import '../dati/impostazioni.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
 import '../tk_pro.dart';
+import 'accettazione.dart';
 import 'andamento.dart';
 import 'articoli.dart';
 import 'clienti.dart';
+import 'coppia.dart';
 import 'impostazioni.dart';
 import 'preventivi.dart';
 import 'preventivo_modulo.dart';
@@ -36,6 +38,9 @@ class _SchermataHomeState extends State<SchermataHome> {
       if (widget.crash != null) await _mostraCrash(widget.crash!);
       // primo avvio: benvenuto (software libero, privacy, statistiche) PRIMA di qualunque chiamata in rete
       if (mounted) await benvenutoTk(context);
+      if (!mounted) return;
+      // al primo avvio: di cosa si occupa, così ogni cliente ha i dati giusti (si può saltare)
+      if (impostazioni.settore.isEmpty && !impostazioni.settoreChiesto) await scegliSettore(context, primoAvvio: true);
       if (!mounted) return;
       sincronia.allAvvio();
       if (mounted) proponiAggiornamento(context, avvisaSeAggiornata: false);
@@ -142,6 +147,8 @@ class _SchermataHomeState extends State<SchermataHome> {
                   child: ListView(
                     padding: EdgeInsets.fromLTRB(14, 14, 14, spazioFondo(context)),
                     children: [
+                      const RiquadroArrivo(),
+                      const RiquadroSapevi(),
                       Row(children: [
                         Expanded(
                             child: _Rapida('Nuovo\ncliente', Icons.person_add_alt_1_rounded, accento,
@@ -156,6 +163,14 @@ class _SchermataHomeState extends State<SchermataHome> {
                                 () => vai(context, const SchermataArticolo()))),
                       ]),
                       const SizedBox(height: 14),
+                      _Voce(
+                        icona: Icons.assignment_turned_in_rounded,
+                        colore: rosso,
+                        titolo: 'Accettazione',
+                        sotto: 'Cliente, ${titoloDatiCliente.toLowerCase()}, lavori e PDF da firmare',
+                        onTap: () => vai(context, const SchermataAccettazione()),
+                      ),
+                      const SizedBox(height: 10),
                       _Voce(
                         icona: Icons.people_alt_rounded,
                         colore: accento,
