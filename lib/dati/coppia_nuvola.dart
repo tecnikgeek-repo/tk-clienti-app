@@ -49,8 +49,9 @@ String nuovoIdMessaggio() {
 
 /// I campi di un cliente nella rubrica e nei messaggi: uid (qui), rif (nell'altra app, se si sa), i contatti,
 /// gli altri dati del cliente (`campi`: righe «Nome: valore», es. «Targa: AB123CD») e `agg`, l'ultima modifica del
-/// cliente (ms): gli altri dati più recenti sostituiscono quelli vecchi dell'altra app (i km cambiano).
-const campiRubrica = ['uid', 'rif', 'nome', 'telefono', 'email', 'indirizzo', 'campi', 'agg'];
+/// cliente (ms): gli altri dati più recenti sostituiscono quelli vecchi dell'altra app (i km cambiano). Dal 12/12 le
+/// vetture del cliente (più d'una, separate da una riga vuota) viaggiano in `mezzi`; `campi` resta vuoto.
+const campiRubrica = ['uid', 'rif', 'nome', 'telefono', 'email', 'indirizzo', 'campi', 'mezzi', 'agg'];
 
 /// I campi dell'intestazione dell'attività (stampe e PDF), uguali in tk-clienti e tk-note. Viaggia nella rubrica
 /// con `agg` (ultima modifica): vince la più recente, fra le due app e fra i dispositivi.

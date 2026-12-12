@@ -82,7 +82,7 @@ void main() {
       idCliente = await archivio.salvaCliente(Cliente(
           nome: 'Mario', cognome: 'Rossi', telefono: '333 1234567', email: 'mario@rossi.it', citta: 'Napoli',
           provincia: 'NA', indirizzo: 'Via Roma 1', cap: '80100', piva: '01234567890', tag: 'AZIENDA',
-          campi: 'Targa: AB123CD\nModello: Fiat Panda 1.2\nKm: 125.000'));
+          campi: 'Targa: AB123CD\nModello: Fiat Panda 1.2\nKm: 125.000\n\nTarga: EF456GH\nModello: Opel Meriva\nKm: 236.000'));
       await archivio.salvaCliente(Cliente(nome: 'Anna', cognome: 'Bianchi', telefono: '347 7654321', citta: 'Salerno'));
       await archivio.salvaCliente(Cliente(cognome: 'Idraulica Esposito srl', email: 'info@esposito.it', commissionePerc: 8));
       await archivio.salvaArticolo(Articolo(

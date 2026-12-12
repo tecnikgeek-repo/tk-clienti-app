@@ -41,7 +41,8 @@ class ClienteCoppia {
           telefono: s('telefono'),
           email: s('email'),
           indirizzo: s('indirizzo'),
-          campi: s('campi'),
+          // le vetture viaggiano in «mezzi» (dalla 3.6.12); le versioni di prima mandavano una vettura sola in «campi»
+          campi: s('mezzi').isNotEmpty ? s('mezzi') : s('campi'),
           agg: s('agg'));
     } catch (_) {
       return ClienteCoppia();
@@ -65,7 +66,7 @@ class ClienteCoppia {
       telefono: m['telefono'] ?? '',
       email: m['email'] ?? '',
       indirizzo: m['indirizzo'] ?? '',
-      campi: m['campi'] ?? '',
+      campi: (m['mezzi'] ?? '').isNotEmpty ? m['mezzi']! : m['campi'] ?? '',
       agg: m['agg'] ?? '');
 
   Map<String, String> get mappa => {
@@ -75,7 +76,9 @@ class ClienteCoppia {
         'telefono': telefono,
         'email': email,
         'indirizzo': indirizzo,
-        'campi': campi,
+        // «campi» vuoto: le versioni di prima lo leggevano come una vettura sola e avrebbero mischiato le vetture
+        'campi': '',
+        'mezzi': campi,
         'agg': agg
       };
 
@@ -103,7 +106,7 @@ Future<int> clienteDaCoppia(Archivio a, ClienteCoppia x, {bool aggiorna = false}
         telefono: x.telefono,
         email: x.email,
         indirizzo: x.indirizzo,
-        campi: completaCampi('', x.campi),
+        campi: scriviMezzi(leggiMezzi(x.campi)),
         rifNote: x.uid));
   }
   return _completaCliente(a, trovato, x, aggiorna: aggiorna);
@@ -150,8 +153,9 @@ Cliente? trovaClienteDaCoppia(Archivio a, ClienteCoppia x) {
 Future<int> _completaCliente(Archivio a, Cliente trovato, ClienteCoppia x, {bool aggiorna = false}) async {
   var cambiato = false;
   final piuNuovo = aggiorna || (int.tryParse(x.agg) ?? 0) > trovato.updatedAt;
-  final campi = piuNuovo ? aggiornaCampi(trovato.campi, leggiCampi(x.campi)) : completaCampi(trovato.campi, x.campi);
-  if (campi != scriviCampi(leggiCampi(trovato.campi))) {
+  // le vetture: quelle nuove si aggiungono; per le altre i dati più recenti sostituiscono, i vecchi riempiono i vuoti
+  final campi = unisciMezzi(trovato.campi, x.campi, vinceArrivato: piuNuovo);
+  if (campi != scriviMezzi(leggiMezzi(trovato.campi))) {
     trovato.campi = campi;
     cambiato = true;
   }

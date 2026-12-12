@@ -214,7 +214,10 @@ class _SchermataAccettazioneState extends State<SchermataAccettazione> {
   final _problema = TextEditingController();
   final _lavori = TextEditingController();
   final _fuoco = FocusNode();
-  late List<Campo> _campi = campiDaMostrare(widget.cliente?.campi ?? '', settoreScelto);
+  // le vetture del cliente (nascoste nella sua scheda): se ne sceglie una, o se ne scrive una nuova
+  late List<List<Campo>> _mezzi = leggiMezzi(widget.cliente?.campi ?? '');
+  late int? _scelto = _mezzi.isEmpty ? null : 0;
+  late List<Campo> _campi = _datiDel(_scelto);
   int _versione = 0; // cambia quando si sceglie un cliente: i dati si ridisegnano con i suoi valori
   bool _salvando = false;
   String? _errore;
@@ -242,8 +245,33 @@ class _SchermataAccettazioneState extends State<SchermataAccettazione> {
     _email.text = c.email;
     _indirizzo.text = c.indirizzo;
     _citta.text = c.citta;
-    _campi = campiDaMostrare(c.campi, settoreScelto);
+    _mezzi = leggiMezzi(c.campi);
+    _scelto = _mezzi.isEmpty ? null : 0;
+    _campi = _datiDel(_scelto);
     _versione++;
+  }
+
+  /// I dati da compilare: quelli della vettura scelta (più quelli del settore che mancano), o vuoti per una nuova.
+  List<Campo> _datiDel(int? i) => campiDaMostrare(i == null ? '' : scriviCampi(_mezzi[i]), settoreScelto);
+
+  void _scegli(int? i) => setState(() {
+        _scelto = i;
+        _campi = _datiDel(i);
+        _versione++;
+      });
+
+  Future<void> _togli(int i) async {
+    final c = _cliente == null ? null : archivio.cliente(_cliente!.id)?.copia();
+    if (c == null) return;
+    if (!await conferma(context, 'Togliere ${nomeMezzo(_mezzi[i])}?',
+        'Non compare più fra quelli di ${c.nominativo}.', si: 'Togli')) {
+      return;
+    }
+    _mezzi.removeAt(i);
+    c.campi = scriviMezzi(_mezzi);
+    await archivio.salvaCliente(c);
+    _cliente = archivio.cliente(c.id) ?? c;
+    if (mounted) _scegli(_mezzi.isEmpty ? null : 0);
   }
 
   List<Cliente> _cerca(String testo) {
@@ -291,7 +319,8 @@ class _SchermataAccettazioneState extends State<SchermataAccettazione> {
       metti(_email, (v) => c!.email = v);
       metti(_indirizzo, (v) => c!.indirizzo = v);
       metti(_citta, (v) => c!.citta = v);
-      c.campi = aggiornaCampi(c.campi, _campi);
+      // la vettura: quella scelta si aggiorna (i km cambiano), una nuova si aggiunge all'archivio del cliente
+      c.campi = salvaMezzo(c.campi, _cliente != null && c.id == _cliente!.id ? _scelto : null, _campi);
       final id = await archivio.salvaCliente(c);
       final salvato = archivio.cliente(id) ?? c;
       final lavori = _lavori.text.split('\n').map((r) => r.trim()).where((r) => r.isNotEmpty).toList();
@@ -371,6 +400,30 @@ class _SchermataAccettazioneState extends State<SchermataAccettazione> {
                 CardTk(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     TitoloCard(titoloDatiCliente, icona: iconaSettore(settoreScelto?.icona ?? '')),
+                    if (_mezzi.isNotEmpty) ...[
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (var i = 0; i < _mezzi.length; i++)
+                          // tocco lungo: si toglie dall'archivio del cliente (venduta, rottamata…)
+                          GestureDetector(
+                            onLongPress: () => _togli(i),
+                            child: ChoiceChip(
+                              label: Text(nomeMezzo(_mezzi[i])),
+                              selected: _scelto == i,
+                              onSelected: (_) => _scegli(i),
+                            ),
+                          ),
+                        ChoiceChip(
+                          avatar: _scelto == null ? null : const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Aggiungi'),
+                          selected: _scelto == null,
+                          onSelected: (_) => _scegli(null),
+                        ),
+                      ]),
+                      const SizedBox(height: 6),
+                      const Text('Tocca per scegliere; tieni premuto per toglierla dall\'elenco.',
+                          style: TextStyle(color: grigio500, fontSize: 12)),
+                      const SizedBox(height: 8),
+                    ],
                     EditorCampi(_campi, key: ValueKey(_versione)),
                   ]),
                 ),
