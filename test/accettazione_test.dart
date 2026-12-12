@@ -80,14 +80,20 @@ void main() {
     expect(c.campi, 'Targa: CD456EF\nKm: 80.000');
     expect(ClienteCoppia.daCliente(c).agg, '${c.updatedAt}');
     // un dato vecchio (agg prima dell'ultima modifica qui) non cambia i km, ma aggiunge quello che manca
-    await clienteDaCoppia(a, ClienteCoppia(uid: 'cart1', campi: 'Km: 50.000\nColore: rosso', agg: '1'));
+    await clienteDaCoppia(a, ClienteCoppia(uid: 'cart1', campi: 'Targa: CD 456 EF\nKm: 50.000\nColore: rosso', agg: '1'));
     c = a.cliente(id)!;
     expect(campiCompilati(c.campi).map((x) => '${x.nome}=${x.valore}'), ['Targa=CD456EF', 'Km=80.000', 'Colore=rosso']);
+    // le vetture viaggiano in «mezzi»; una seconda vettura si aggiunge all'archivio del cliente
+    expect(ClienteCoppia.daCliente(c).mappa['mezzi'], c.campi);
+    expect(ClienteCoppia.daCliente(c).mappa['campi'], '');
+    await clienteDaCoppia(a, ClienteCoppia.daMappa({'uid': 'cart1', 'mezzi': 'Targa: ZZ999ZZ\nModello: Fiat Panda', 'agg': '1'}));
+    c = a.cliente(id)!;
+    expect(leggiMezzi(c.campi).map(nomeMezzo), ['CD456EF · 80.000', 'ZZ999ZZ · Fiat Panda']);
     // un'accettazione più recente in tk-note: i km nuovi arrivano
     final dopo = c.updatedAt + 1000;
     await clienteDaCoppia(a, ClienteCoppia(uid: 'cart1', campi: 'Targa: CD456EF\nKm: 95.000', agg: '$dopo'));
     c = a.cliente(id)!;
-    expect(leggiCampi(c.campi).firstWhere((x) => x.nome == 'Km').valore, '95.000');
+    expect(leggiMezzi(c.campi).first.firstWhere((x) => x.nome == 'Km').valore, '95.000');
     // arriva di nuovo uguale: niente da salvare (niente rimbalzi fra le due app)
     final prima = c.updatedAt;
     await clienteDaCoppia(a, ClienteCoppia(uid: 'cart1', campi: 'Targa: CD456EF\nKm: 95.000', agg: '${prima + 5000}'));

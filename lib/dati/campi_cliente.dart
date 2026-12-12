@@ -121,3 +121,56 @@ List<Campo> campiDaMostrare(String campi, Settore? s) {
   }
   return l;
 }
+
+// ── Le vetture del cliente (in generale gli oggetti su cui si lavora: vettura, caldaia, telefono…) ──
+// Un cliente può averne più d'una: nel campo `campi` del cliente ogni vettura è un gruppo di righe «Nome: valore»,
+// separato dagli altri da una riga vuota. Restano nascoste: si scelgono (o si aggiungono) nell'accettazione.
+// Una vettura si riconosce dal primo valore scritto (la targa): stessa targa = stessa vettura, anche fra le due app.
+
+/// «Targa: AB123CD\nKm: 1\n\nTarga: CD456EF» → due vetture. Quelle senza nessun valore si tolgono.
+List<List<Campo>> leggiMezzi(String testo) => [
+      for (final blocco in testo.replaceAll('\r', '').split(RegExp(r'\n\s*\n')))
+        if (leggiCampi(blocco).any((c) => c.valore.trim().isNotEmpty)) leggiCampi(blocco),
+    ];
+
+String scriviMezzi(List<List<Campo>> mezzi) => [
+      for (final m in mezzi)
+        if (m.any((c) => c.valore.trim().isNotEmpty)) scriviCampi(m),
+    ].join('\n\n');
+
+/// Il segno di riconoscimento della vettura: il primo valore scritto, senza spazi, punti e trattini («AB 123 CD» =
+/// «ab123cd»).
+String chiaveMezzo(List<Campo> m) =>
+    (m.where((c) => c.valore.trim().isNotEmpty).firstOrNull?.valore ?? '').toLowerCase().replaceAll(RegExp(r'[\s.\-]'), '');
+
+/// «AB123CD · Fiat Panda»: i primi due valori scritti.
+String nomeMezzo(List<Campo> m) => m.where((c) => c.valore.trim().isNotEmpty).take(2).map((c) => c.valore.trim()).join(' · ');
+
+/// Le vetture arrivate dall'altra app: quelle nuove si aggiungono; per quelle che ci sono già (stessa targa)
+/// [vinceArrivato] = i valori arrivati sostituiscono (sono più recenti), altrimenti riempiono solo i vuoti.
+String unisciMezzi(String miei, String arrivati, {required bool vinceArrivato}) {
+  final l = leggiMezzi(miei);
+  for (final a in leggiMezzi(arrivati)) {
+    final i = l.indexWhere((m) => chiaveMezzo(m) == chiaveMezzo(a));
+    if (i < 0) {
+      l.add(a);
+    } else {
+      l[i] = leggiCampi(vinceArrivato ? aggiornaCampi(scriviCampi(l[i]), a) : completaCampi(scriviCampi(l[i]), scriviCampi(a)));
+    }
+  }
+  return scriviMezzi(l);
+}
+
+/// L'accettazione salva la vettura: [indice] = quella scelta (i valori nuovi sostituiscono: i km cambiano), null =
+/// nuova (se la targa c'è già, si aggiorna quella).
+String salvaMezzo(String testo, int? indice, List<Campo> nuovo) {
+  final l = leggiMezzi(testo);
+  var i = indice != null && indice >= 0 && indice < l.length ? indice : -1;
+  if (i < 0 && chiaveMezzo(nuovo).isNotEmpty) i = l.indexWhere((m) => chiaveMezzo(m) == chiaveMezzo(nuovo));
+  if (i < 0) {
+    l.add([for (final c in nuovo) Campo(c.nome, c.valore.trim())]);
+  } else {
+    l[i] = leggiCampi(aggiornaCampi(scriviCampi(l[i]), nuovo));
+  }
+  return scriviMezzi(l);
+}

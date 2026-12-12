@@ -2,4 +2,5 @@
 <paths>
     <files-path name="preventivi" path="preventivi/" />
     <cache-path name="cache_preventivi" path="preventivi/" />
+    <cache-path name="cache_accettazioni" path="accettazioni/" />
 </paths>

@@ -69,7 +69,12 @@ object TkCoppia {
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         for ((k, v) in dati) if (v != null && k != "percorso") i.putExtra(k, v.toString())
         (dati["percorso"] as? String)?.let { percorso ->
-            val uri = FileProvider.getUriForFile(a, "${a.packageName}.fileprovider", File(percorso))
+            // un file fuori dalle cartelle condivise (file_paths.xml) non si può dare a tk-note
+            val uri = try {
+                FileProvider.getUriForFile(a, "${a.packageName}.fileprovider", File(percorso))
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
             i.putExtra(Intent.EXTRA_STREAM, uri)
             i.clipData = ClipData.newRawUri("preventivo", uri)
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
