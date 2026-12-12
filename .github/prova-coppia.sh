@@ -23,7 +23,7 @@ adb logcat -c
   for i in $(seq 1 600); do
     sleep 2
     adb shell appops set it.pietrodefilippis.tkclienti SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1
-    c=$(adb logcat -d | grep -c "PROVA davanti")
+    c=$(grep -c "PROVA davanti" esito/prova.txt 2>/dev/null || echo 0)
     if [ "$c" -gt "$n" ]; then
       n=$c
       adb shell am start -n it.pietrodefilippis.tkclienti/.MainActivity >/dev/null 2>&1
@@ -31,7 +31,7 @@ adb logcat -c
     fi
   done
 ) &
-flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee esito/prova.txt || true
+timeout 900 flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee esito/prova.txt || true
 sleep 15
 adb exec-out screencap -p > esito/3-arrivo.png || true
 adb logcat -d > esito/logcat.txt || true
