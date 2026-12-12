@@ -64,6 +64,8 @@ jobs:
             adb shell am force-stop it.pietrodefilippis.tknote
             sleep 2
             adb logcat -c
+            # ogni volta che la prova scrive «PROVA davanti», tk-clienti torna davanti (tk-note resta aperta dietro)
+            ( n=0; for i in $(seq 1 400); do sleep 2; c=$(adb logcat -d | grep -c "PROVA davanti"); if [ "$c" -gt "$n" ]; then n=$c; adb shell am start -n it.pietrodefilippis.tkclienti/.MainActivity >/dev/null 2>&1; fi; done ) &
             flutter test integration_test/coppia_test.dart -d emulator-5554 2>&1 | tee esito/prova.txt || true
             sleep 15
             adb exec-out screencap -p > esito/3-arrivo.png || true
