@@ -7,7 +7,6 @@ import '../dati/coppia.dart';
 import '../dati/formati.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
-import 'accettazione.dart';
 import 'contatta.dart';
 import 'coppia.dart';
 import 'preventivi.dart';
@@ -198,8 +197,6 @@ class SchermataCliente extends StatelessWidget {
                 indietro: () => Navigator.pop(context),
                 logo: false,
                 azioni: [
-                  AzioneTk(Icons.assignment_turned_in_rounded, 'Accettazione',
-                      () => vai(context, SchermataAccettazione(cliente: c))),
                   if (Coppia.possibile)
                     AzioneTk(Icons.folder_shared_rounded, 'Cartella in tk-note', () => apriInTkNote(context, c)),
                   AzioneTk(Icons.edit_rounded, 'Modifica', () => vai(context, SchermataModificaCliente(cliente: c))),

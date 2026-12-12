@@ -1,7 +1,6 @@
-// Accettazione e dati del cliente: campi «Nome: valore», coppia con tk-note (vince il dato più recente),
-// database che si aggiorna, PDF da far firmare con l'intestazione dell'attività.
+// Dati del cliente (le vetture): campi «Nome: valore», coppia con tk-note (vince il dato più recente),
+// database che si aggiorna.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -10,7 +9,6 @@ import 'package:tkclienti/dati/campi_cliente.dart';
 import 'package:tkclienti/dati/coppia.dart';
 import 'package:tkclienti/dati/database.dart';
 import 'package:tkclienti/dati/modelli.dart';
-import 'package:tkclienti/dati/pdf_preventivo.dart';
 
 Future<Archivio> _archivio() async {
   final f = '${Directory.systemTemp.path}/tkc_acc_${DateTime.now().microsecondsSinceEpoch}.db';
@@ -18,8 +16,6 @@ Future<Archivio> _archivio() async {
   await a.ricarica();
   return a;
 }
-
-ByteData _font(String n) => ByteData.view(File('assets/font/$n').readAsBytesSync().buffer);
 
 void main() {
   sqfliteFfiInit();
@@ -98,27 +94,5 @@ void main() {
     final prima = c.updatedAt;
     await clienteDaCoppia(a, ClienteCoppia(uid: 'cart1', campi: 'Targa: CD456EF\nKm: 95.000', agg: '${prima + 5000}'));
     expect(a.cliente(id)!.updatedAt, prima);
-  });
-
-  test('PDF dell\'accettazione con intestazione, dati, lavori e firma', () async {
-    final c = Cliente(nome: 'Luca', cognome: 'Verdi', telefono: '333 1111111', citta: 'Napoli');
-    final it = Intestazione(ragioneSociale: 'Officina Bianchi', piva: '01234567890', citta: 'Napoli', telefono: '081 555');
-    final byte = await creaPdfAccettazione(
-        c, [Campo('Targa', 'CD456EF'), Campo('Modello', 'Fiat Panda'), Campo('Km', '95.000')], ['Tagliando', 'Controllo freni'], it,
-        data: DateTime(2026, 12, 12),
-        problema: 'Vibra in autostrada sopra i 100 all\'ora.\nSpia motore accesa a freddo.',
-        titoloDati: 'Vettura',
-        fontNormale: _font('Roboto-Regular.ttf'),
-        fontGrassetto: _font('Roboto-Bold.ttf'));
-    expect(String.fromCharCodes(byte.take(5)), '%PDF-');
-    expect(byte.length, greaterThan(5000));
-    expect(nomeFileAccettazione(c, DateTime(2026, 12, 12)), 'Accettazione_2026-12-12_Verdi.pdf');
-    Directory('build/anteprime').createSync(recursive: true);
-    File('build/anteprime/accettazione.pdf').writeAsBytesSync(byte);
-    // tanti lavori: va su più pagine e la firma resta in fondo
-    final lunga = await creaPdfAccettazione(c, const [], [for (var i = 1; i <= 40; i++) 'Lavoro numero $i'], it,
-        data: DateTime(2026, 12, 12), fontNormale: _font('Roboto-Regular.ttf'), fontGrassetto: _font('Roboto-Bold.ttf'));
-    File('build/anteprime/accettazione-lunga.pdf').writeAsBytesSync(lunga);
-    expect(lunga.length, greaterThan(byte.length));
   });
 }
