@@ -85,11 +85,14 @@ Future<void> mandaPdfATkNote(BuildContext context, Future<String?> Function() pd
       'PDF di ${c.nominativo}');
 }
 
-/// Il conto da incassare in tk-note, con l'importo del preventivo: lì si segnano gli acconti.
-Future<void> mandaContoATkNote(BuildContext context, Preventivo p, Cliente c) async {
+/// Il conto da incassare in tk-note, con l'importo del preventivo (lì si segnano gli acconti) e il suo PDF.
+Future<void> mandaContoATkNote(BuildContext context, Preventivo p, Cliente c, {Future<String?> Function()? pdf}) async {
   final strada = await _strada();
   if (!context.mounted) return;
   if (strada == _Strada.niente) return consigliaTkNote(context);
+  // il PDF va insieme al conto: in tk-note arrivano tutti e due nella stessa cartella
+  final percorso = pdf == null ? null : await pdf();
+  if (!context.mounted) return;
   await _manda(
       context,
       strada,
@@ -98,6 +101,7 @@ Future<void> mandaContoATkNote(BuildContext context, Preventivo p, Cliente c) as
         'cliente': ClienteCoppia.daCliente(c).json,
         'titolo': 'Preventivo ${p.numero}',
         'importo': '${(p.totale * 100).round()}',
+        if (percorso != null) ...{'percorso': percorso, 'nome': percorso.split(RegExp(r'[\\/]')).last},
       },
       'Conto del preventivo ${p.numero} di ${c.nominativo}');
 }
@@ -145,7 +149,7 @@ class CardTkNote extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
             child: TastoSecondario('Conto in tk-note', Icons.payments_rounded,
-                occupato ? null : () => mandaContoATkNote(context, preventivo, c),
+                occupato ? null : () => mandaContoATkNote(context, preventivo, c, pdf: pdf),
                 colore: const Color(0xFFEA580C))),
       ]),
     );
