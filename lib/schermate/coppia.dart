@@ -76,10 +76,12 @@ Future<void> mandaPdfATkNote(BuildContext context, Future<String?> Function() pd
     return;
   }
   final percorso = await pdf();
-  if (percorso == null || !context.mounted) return;
+  // anche se il tasto è stato ricreato intanto, il PDF parte (gli avvisi si mostrano solo se c'è ancora)
+  if (percorso == null) return;
   final nome = percorso.split(RegExp(r'[\\/]')).last;
   await _manda(
-      context,
+      // ignore: use_build_context_synchronously
+      context, // _manda guarda da sé se c'è ancora, prima di ogni avviso
       strada,
       {'cosa': 'documento', 'cliente': ClienteCoppia.daCliente(c).json, 'percorso': percorso, 'nome': nome},
       'PDF di ${c.nominativo}');
@@ -92,9 +94,9 @@ Future<void> mandaContoATkNote(BuildContext context, Preventivo p, Cliente c, {F
   if (strada == _Strada.niente) return consigliaTkNote(context);
   // il PDF va insieme al conto: in tk-note arrivano tutti e due nella stessa cartella
   final percorso = pdf == null ? null : await pdf();
-  if (!context.mounted) return;
   await _manda(
-      context,
+      // ignore: use_build_context_synchronously
+      context, // _manda guarda da sé se c'è ancora, prima di ogni avviso
       strada,
       {
         'cosa': 'conto',

@@ -5,7 +5,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tkclienti/app.dart';
@@ -59,6 +62,11 @@ Future<void> _scatta(WidgetTester t, Widget w, String nome, {double alto = 1700}
   await t.pump(const Duration(seconds: 2));
 }
 
+class _Cartelle extends PathProviderPlatform with MockPlatformInterfaceMixin {
+  @override
+  Future<String?> getTemporaryPath() async => Directory.systemTemp.path;
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -110,6 +118,37 @@ void main() {
     await _scatta(t, const SchermataArticoli(), 'articoli');
     await _scatta(t, const SchermataArticolo(), 'articolo');
     await _scatta(t, SchermataPreventivo(idPrev), 'preventivo', alto: 2300);
+    // i tasti «PDF in tk-note» e «Conto in tk-note» premuti davvero: tutti e due partono col PDF
+    // (prima «Preparo il PDF…» spostava i tasti, si ricreavano e l'invio si fermava in silenzio)
+    PathProviderPlatform.instance = _Cartelle();
+    final mandati = <Map<String, String>>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('tk-clienti/coppia'), (c) async {
+      if (c.method == 'installata') return true;
+      if (c.method == 'manda') {
+        mandati.add(Map<String, String>.from((c.arguments as Map)['dati'] as Map));
+        return true;
+      }
+      return null;
+    });
+    t.view.physicalSize = const Size(412 * 2, 2300);
+    t.view.devicePixelRatio = 2;
+    await t.pumpWidget(MaterialApp(home: SchermataPreventivo(idPrev)));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pump(const Duration(seconds: 1));
+    for (final tasto in ['PDF in tk-note', 'Conto in tk-note']) {
+      await t.ensureVisible(find.text(tasto));
+      await t.tap(find.text(tasto));
+      for (var i = 0; i < 40 && mandati.length < (tasto.startsWith('PDF') ? 1 : 2); i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+    expect(mandati.map((m) => m['cosa']), ['documento', 'conto']);
+    expect(mandati.every((m) => (m['percorso'] ?? '').endsWith('.pdf') && File(m['percorso']!).existsSync()), isTrue,
+        reason: 'tutti e due col PDF');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('tk-clienti/coppia'), null);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 2));
     await _scatta(t, SchermataModuloPreventivo(preventivoId: idPrev), 'preventivo-modulo', alto: 2400);
     await _scatta(t, const SchermataPreventivi(), 'preventivi');
     await _scatta(t, const SchermataAndamento(), 'andamento', alto: 1900);

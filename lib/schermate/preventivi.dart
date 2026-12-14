@@ -409,7 +409,9 @@ class _SchermataPreventivoState extends State<SchermataPreventivo> {
                 const SizedBox(width: 8),
                 Expanded(child: TastoSecondario('Stampa', Icons.print_rounded, _generando ? null : _stampa)),
               ]),
-              CardTkNote(preventivo: p, cliente: c, pdf: _pdf, occupato: _generando),
+              // la chiave tiene i tasti al loro posto quando sopra compare «Preparo il PDF…»: senza, si ricreavano
+              // e l'invio a tk-note si fermava in silenzio (il tasto premuto non c'era più)
+              CardTkNote(key: const ValueKey('tk-note'), preventivo: p, cliente: c, pdf: _pdf, occupato: _generando),
             ],
           ),
         ),
