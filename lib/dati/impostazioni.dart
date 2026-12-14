@@ -222,10 +222,29 @@ class Impostazioni implements MemoriaSincro, MemoriaCoppia {
   }
 
   /// I dati degli articoli da vedere, nell'ordine scelto (chiavi di campi_listino.dart); vuota = come sempre.
+  @override
   List<String> get campiListino => _lista('campi_listino');
-  Future<void> salvaCampiListino(List<String> chiavi) => _p.setString('campi_listino', jsonEncode(chiavi));
+  Future<void> salvaCampiListino(List<String> chiavi) async {
+    await _p.setString('campi_listino', jsonEncode(chiavi));
+    await _toccatoListino();
+  }
+
+  /// Ultima modifica della scelta o delle colonne (va sugli altri dispositivi). Chi le aveva già prima della
+  /// sincronizzazione parte da 1: vale più di un dispositivo nuovo, meno di qualunque modifica vera.
+  @override
+  int get aggListino =>
+      _p.getInt('agg_listino') ?? (campiListino.isNotEmpty || colonneListino.isNotEmpty ? 1 : 0);
+  Future<void> _toccatoListino() => _p.setInt('agg_listino', DateTime.now().millisecondsSinceEpoch);
+
+  @override
+  Future<void> salvaListinoDaAltri(List<String> campi, List<String> colonne, int agg) async {
+    await _p.setString('campi_listino', jsonEncode(campi));
+    await _p.setString('colonne_listino', jsonEncode(colonne));
+    await _p.setInt('agg_listino', agg);
+  }
 
   /// Le colonne in più trovate nei listini caricati (Marca, Modello…), fra cui scegliere.
+  @override
   List<String> get colonneListino => _lista('colonne_listino');
 
   /// Aggiunge le colonne di un listino appena caricato; restituisce quelle mai viste prima.
@@ -238,7 +257,10 @@ class Impostazioni implements MemoriaSincro, MemoriaCoppia {
       l.add(c);
       nuove.add(c);
     }
-    if (nuove.isNotEmpty) await _p.setString('colonne_listino', jsonEncode(l));
+    if (nuove.isNotEmpty) {
+      await _p.setString('colonne_listino', jsonEncode(l));
+      await _toccatoListino();
+    }
     return nuove;
   }
 

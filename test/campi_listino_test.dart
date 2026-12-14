@@ -79,6 +79,18 @@ void main() {
     await i.togliColonnaListino('Modello');
     expect(i.colonneListino, ['Marca', 'Colore']);
     expect(i.campiListino, ['codice']);
+    expect(i.aggListino, greaterThan(1)); // toccata adesso: va sugli altri dispositivi
+    await i.salvaListinoDaAltri(['prezzo'], ['Marca'], 5);
+    expect(i.campiListino, ['prezzo']);
+    expect(i.colonneListino, ['Marca']);
+    expect(i.aggListino, 5);
+  });
+
+  test('scelta fatta prima della sincronizzazione: vale poco, ma c\'è', () async {
+    SharedPreferences.setMockInitialValues({'campi_listino': '["codice"]'});
+    expect((await Impostazioni.carica()).aggListino, 1);
+    SharedPreferences.setMockInitialValues({});
+    expect((await Impostazioni.carica()).aggListino, 0);
   });
 
   test('database della versione 6: si aggiunge la colonna dei dati degli articoli', () async {

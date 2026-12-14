@@ -42,6 +42,12 @@ abstract class MemoriaSincro {
   int get aggCommissione;
   Future<void> salvaIntestazione(Intestazione i, {int? agg});
   Future<void> salvaCommissione(ConfigCommissione c, {int? agg});
+
+  /// I dati degli articoli scelti e le colonne in più dei listini (Impostazioni › Dati degli articoli).
+  List<String> get campiListino;
+  List<String> get colonneListino;
+  int get aggListino;
+  Future<void> salvaListinoDaAltri(List<String> campi, List<String> colonne, int agg);
   Map<String, int> get driveLetti;
   String get driveImpronta;
   Future<void> salvaDriveLetti(Map<String, int> letti, String impronta);
@@ -110,6 +116,9 @@ class SincroClienti {
         'base': imp.commissione.baseCalcolo,
         'agg': imp.aggCommissione,
       },
+      // la scelta dei dati degli articoli: solo da quando qualcuno l'ha toccata (il file resta quello di prima)
+      if (imp.aggListino > 0)
+        'listino': {'campi': imp.campiListino, 'colonne': imp.colonneListino, 'agg': imp.aggListino},
       'eliminati': elim,
     };
   }
@@ -314,7 +323,7 @@ class SincroClienti {
       }
     });
 
-    // ── 6. intestazione del PDF e commissione: vale l'ultima modifica
+    // ── 6. intestazione del PDF, commissione e dati degli articoli: vale l'ultima modifica
     final it = (m['intestazione'] as Map?)?.cast<String, Object?>();
     if (it != null && _n(it['agg']) > imp.aggIntestazione) {
       await imp.salvaIntestazione(Intestazione.daJson(it), agg: _n(it['agg']));
@@ -325,6 +334,11 @@ class SincroClienti {
           ConfigCommissione(
               percentualeDefault: (co['percentuale'] as num?)?.toDouble() ?? 0, baseCalcolo: '${co['base'] ?? baseImponibile}'),
           agg: _n(co['agg']));
+    }
+    final li = (m['listino'] as Map?)?.cast<String, Object?>();
+    if (li != null && _n(li['agg']) > imp.aggListino) {
+      List<String> lista(Object? v) => [for (final x in v as List? ?? const []) '$x'];
+      await imp.salvaListinoDaAltri(lista(li['campi']), lista(li['colonne']), _n(li['agg']));
     }
   }
 

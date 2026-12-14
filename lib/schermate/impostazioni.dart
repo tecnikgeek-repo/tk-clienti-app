@@ -564,6 +564,15 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
   late List<String> _ordineCampi = _campiInOrdine();
   late Set<String> _campiAccesi = {...campiScelti(impostazioni.campiListino)};
 
+  /// La scelta che la card sta mostrando: se ne arriva una dall'altro dispositivo, la card si rifà.
+  late int _aggCampi = impostazioni.aggListino;
+
+  /// Dopo ogni modifica qui: va anche sugli altri dispositivi.
+  void _campiCambiati() {
+    _aggCampi = impostazioni.aggListino;
+    regista.fraPoco();
+  }
+
   List<String> _campiInOrdine() {
     final tutti = campiDisponibili(impostazioni.colonneListino);
     final scelti = campiScelti(impostazioni.campiListino);
@@ -572,6 +581,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
 
   Future<void> _salvaCampi() async {
     await impostazioni.salvaCampiListino([for (final k in _ordineCampi) if (_campiAccesi.contains(k)) k]);
+    _campiCambiati();
     if (mounted) setState(() {});
   }
 
@@ -583,12 +593,18 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
       return;
     }
     await impostazioni.togliColonnaListino(nome);
+    _campiCambiati();
     _ordineCampi.remove(k);
     _campiAccesi.remove(k);
     if (mounted) setState(() {});
   }
 
   Widget _cardCampiListino() {
+    if (impostazioni.aggListino != _aggCampi) {
+      _aggCampi = impostazioni.aggListino;
+      _ordineCampi = _campiInOrdine();
+      _campiAccesi = {...campiScelti(impostazioni.campiListino)};
+    }
     // le colonne nuove arrivate da un listino caricato mentre la pagina era aperta
     for (final k in campiDisponibili(impostazioni.colonneListino)) {
       if (!_ordineCampi.contains(k)) _ordineCampi.add(k);
@@ -660,6 +676,7 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
         TextButton(
           onPressed: () async {
             await impostazioni.salvaCampiListino(const []);
+            _campiCambiati();
             setState(() {
               _ordineCampi = _campiInOrdine();
               _campiAccesi = {...campiPredefinitiListino};

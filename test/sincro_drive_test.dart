@@ -43,6 +43,17 @@ class MemoriaFinta implements MemoriaSincro {
   Map<String, int> driveLetti = {};
   @override
   String driveImpronta = '';
+  @override
+  List<String> campiListino = [], colonneListino = [];
+  @override
+  int aggListino = 0;
+
+  @override
+  Future<void> salvaListinoDaAltri(List<String> campi, List<String> colonne, int agg) async {
+    campiListino = campi;
+    colonneListino = colonne;
+    aggListino = agg;
+  }
 
   @override
   Future<void> salvaIntestazione(Intestazione i, {int? agg}) async {
@@ -233,6 +244,29 @@ void main() {
     expect(a.m.commissione.percentualeDefault, 7);
   });
 
+  test('la scelta dei dati degli articoli passa da un dispositivo all\'altro, vale l\'ultima', () async {
+    await a.sync();
+    expect(await a.s.stato(), isNot(contains('listino'))); // mai toccata: il file resta quello di prima
+    a.m
+      ..campiListino = ['codice', 'col:Marca', 'prezzo']
+      ..colonneListino = ['Marca', 'Modello']
+      ..aggListino = 100;
+    await a.sync();
+    await b.sync();
+    expect(b.m.campiListino, ['codice', 'col:Marca', 'prezzo']);
+    expect(b.m.colonneListino, ['Marca', 'Modello']);
+    // B cambia dopo: arriva ad A; una scelta più vecchia non torna indietro
+    b.m
+      ..campiListino = ['col:Modello', 'codice']
+      ..aggListino = 200;
+    for (final d in [b, a, b]) {
+      await d.sync();
+    }
+    expect(a.m.campiListino, ['col:Modello', 'codice']);
+    expect(b.m.campiListino, ['col:Modello', 'codice']);
+    expect(a.m.aggListino, 200);
+  });
+
   test('senza modifiche non si rimanda il file', () async {
     await a.a.salvaCliente(Cliente(nome: 'Ugo'));
     await a.sync();
@@ -271,6 +305,8 @@ void main() {
     final pr = (await a.a.preventivoConRighe(a.a.preventivi.single.id))!;
     expect(pr.righe.single.articoloId, art.id);
     expect(a.m.intestazione.ragioneSociale, 'Ricambi Bianchi');
+    expect(a.m.campiListino, ['col:Modello', 'prezzo']);
+    expect(a.m.colonneListino, ['Modello']);
     final pc = jsonDecode(testo) as Map<String, dynamic>;
     final mio = await a.s.stato();
     String ordinato(Object? x) => jsonEncode(_ordina(x));
@@ -291,6 +327,7 @@ void main() {
     await a.a.eliminaCliente(a.a.cliente(via)!);
     await a.m.salvaIntestazione(Intestazione(ragioneSociale: 'Officina Esposito', iban: 'IT00X'));
     await a.m.salvaCommissione(const ConfigCommissione(percentualeDefault: 5, baseCalcolo: baseTotale));
+    await a.m.salvaListinoDaAltri(['codice', 'col:Marca', 'descrizione'], ['Marca'], 7);
     await a.sync();
     File(dove).writeAsStringSync(nuvola.file['clienti-dati-aaaa.json']!.$1);
   });
