@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 
 import 'archivio.dart';
 import 'backup.dart';
+import 'campi_listino.dart';
 import 'file_collegati.dart';
 import 'formati.dart';
 import 'impostazioni.dart';
@@ -208,19 +209,23 @@ class Sincronia extends ChangeNotifier {
       return Esito(false, lettura.errori.first);
     }
     final scritti = await archivio.scriviListino(lettura.articoli);
+    // le colonne in più mai viste (Marca, Modello…) entrano fra i dati da scegliere nelle Impostazioni
+    final nuove = await impostazioni.aggiungiColonneListino(lettura.colonne);
+    final avvisoColonne = fraseColonneNuove(nuove);
     // tolti solo gli articoli del listino spariti dal file; quelli aggiunti a mano restano
     var tolti = 0;
     if (lettura.codiciVisti.isNotEmpty && lettura.errori.isEmpty) {
       tolti = await archivio.togliListinoAssenti(lettura.codiciVisti, origine: origine);
     }
     if (lettura.errori.isNotEmpty) {
-      return Esito(false, 'Aggiornato con avvisi: ${lettura.errori.length} righe ignorate (${lettura.errori.first})',
+      return Esito(false,
+          'Aggiornato con avvisi: ${lettura.errori.length} righe ignorate (${lettura.errori.first})$avvisoColonne',
           {'articoli': scritti, 'righe': lettura.totali});
     }
     return Esito(
         true,
         'Listino aggiornato: $scritti articoli su ${lettura.totali} righe'
-        '${tolti > 0 ? ', tolti $tolti non più nel file' : ''}',
+        '${tolti > 0 ? ', tolti $tolti non più nel file' : ''}$avvisoColonne',
         {'articoli': scritti, 'righe': lettura.totali});
   }
 

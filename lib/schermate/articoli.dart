@@ -8,12 +8,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../dati/campi_listino.dart';
 import '../dati/file_collegati.dart';
 import '../dati/formati.dart';
 import '../dati/impostazioni.dart';
 import '../dati/listino.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
+import 'dati_articolo.dart';
 
 class SchermataArticoli extends StatefulWidget {
   const SchermataArticoli({super.key});
@@ -101,6 +103,7 @@ class _SchermataArticoliState extends State<SchermataArticoli> {
     final lettura = leggiListino(dati, nome.toLowerCase().endsWith('.xlsx') ? nome : 'file.csv',
         await archivio.articoliPerCodice());
     final scritti = await archivio.scriviListino(lettura.articoli);
+    final nuove = await impostazioni.aggiungiColonneListino(lettura.colonne);
     if (lettura.articoli.isNotEmpty) archivio.onModifica?.call(Dominio.listino);
     if (!mounted) return;
     setState(() => _importo = false);
@@ -111,6 +114,10 @@ class _SchermataArticoliState extends State<SchermataArticoli> {
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Righe lette: ${lettura.totali}'),
           Text('Articoli importati o aggiornati: $scritti'),
+          if (nuove.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(fraseColonneNuove(nuove).substring(2), style: const TextStyle(fontSize: 12.5, color: accentoScuro)),
+          ],
           if (lettura.errori.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text('Errori: ${lettura.errori.length}', style: const TextStyle(color: rosso, fontWeight: FontWeight.w700)),
@@ -180,27 +187,10 @@ class _RigaArticolo extends StatelessWidget {
   Widget build(BuildContext context) => CardTk(
         padding: const EdgeInsets.all(12),
         onTap: () => vai(context, SchermataArticolo(id: a.id)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            CodiceArticolo(a.codice),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(euro(a.prezzoVendita),
-                  style: const TextStyle(color: accentoScuro, fontSize: 14, fontWeight: FontWeight.w800)),
-            ),
-            if (a.origine == origineManuale) ...[const Pilla('a mano', ambra, piena: false), const SizedBox(width: 6)],
-            if (daAltroListino(a.origine)) ...[
-              Flexible(child: Pilla(nomeAltroListino(a.origine), ambraScuro, piena: false)),
-              const SizedBox(width: 6),
-            ],
-            if (a.giacenza != 0)
-              Pilla('${numero(a.giacenza)} ${a.unitaMisura}', a.giacenza > 0 ? verde : rosso, piena: false),
-          ]),
-          const SizedBox(height: 5),
-          Text(a.descrizione,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: grigio500, fontSize: 13, fontWeight: FontWeight.w600)),
+        // i dati scelti nelle Impostazioni, nel loro ordine
+        child: DatiArticolo(a, pille: [
+          if (a.origine == origineManuale) const Pilla('a mano', ambra, piena: false),
+          if (daAltroListino(a.origine)) Pilla(nomeAltroListino(a.origine), ambraScuro, piena: false),
         ]),
       );
 }
@@ -351,6 +341,16 @@ class _SchermataArticoloState extends State<SchermataArticolo> {
                   ]),
                 ]),
               ),
+              // le colonne in più del listino (Marca, Modello…) scelte nelle Impostazioni, nel loro ordine
+              if (colonneArticolo(_a, campiScelti(impostazioni.campiListino)) case final altri when altri.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                CardTk(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const TitoloCard('Altri dati del listino', icona: Icons.list_alt_rounded, colore: ambraScuro),
+                    for (final c in altri) InfoRiga(c.nome, c.valore),
+                  ]),
+                ),
+              ],
               const SizedBox(height: 12),
               CardTk(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

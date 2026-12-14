@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
+import '../dati/campi_listino.dart';
 import '../dati/coppia_nuvola.dart';
 import '../dati/coppia.dart';
 import '../dati/drive.dart';
@@ -329,6 +330,8 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
                   if (!fileCollegabili && !impostazioni.drive) ...[_avvisoIos(), const SizedBox(height: 12)],
                   _cardListino(),
                   const SizedBox(height: 12),
+                  _cardCampiListino(),
+                  const SizedBox(height: 12),
                   _cardDati(
                     Dominio.clienti,
                     titolo: 'Clienti',
@@ -551,6 +554,119 @@ class _SchermataImpostazioniState extends State<SchermataImpostazioni> {
               label: Text('Svuota magazzino (${archivio.nArticoli} articoli)', style: const TextStyle(color: rosso)),
             ),
           ),
+      ]),
+    );
+  }
+
+  // ───────────────────────── dati degli articoli ─────────────────────────
+
+  /// Tutti i dati fra cui scegliere nell'ordine sullo schermo: prima quelli scelti (nel loro ordine), poi gli altri.
+  late List<String> _ordineCampi = _campiInOrdine();
+  late Set<String> _campiAccesi = {...campiScelti(impostazioni.campiListino)};
+
+  List<String> _campiInOrdine() {
+    final tutti = campiDisponibili(impostazioni.colonneListino);
+    final scelti = campiScelti(impostazioni.campiListino);
+    return [...scelti.where(tutti.contains), ...tutti.where((k) => !scelti.contains(k))];
+  }
+
+  Future<void> _salvaCampi() async {
+    await impostazioni.salvaCampiListino([for (final k in _ordineCampi) if (_campiAccesi.contains(k)) k]);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _togliColonna(String k) async {
+    final nome = nomeCampoListino(k);
+    if (!await conferma(context, 'Togliere «$nome» dall\'elenco?',
+        'Torna da sola se la ritrovo in un listino che carichi. I dati degli articoli non cambiano.',
+        si: 'Togli')) {
+      return;
+    }
+    await impostazioni.togliColonnaListino(nome);
+    _ordineCampi.remove(k);
+    _campiAccesi.remove(k);
+    if (mounted) setState(() {});
+  }
+
+  Widget _cardCampiListino() {
+    // le colonne nuove arrivate da un listino caricato mentre la pagina era aperta
+    for (final k in campiDisponibili(impostazioni.colonneListino)) {
+      if (!_ordineCampi.contains(k)) _ordineCampi.add(k);
+    }
+    return CardTk(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const TitoloCard('Dati degli articoli', icona: Icons.view_list_rounded, colore: ambra),
+        const Text(
+            'Scegli quali dati del listino vedere e in che ordine: valgono per il Magazzino, la scheda dell\'articolo, '
+            'la ricerca nel preventivo e il PDF. Per cambiare l\'ordine trascina le righe dalla maniglia. '
+            'Le colonne in più dei listini che carichi (Marca, Modello…) compaiono qui da sole.',
+            style: TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        ReorderableListView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          onReorderItem: (da, a) {
+            setState(() => _ordineCampi.insert(a, _ordineCampi.removeAt(da)));
+            _salvaCampi();
+          },
+          children: [
+            for (var i = 0; i < _ordineCampi.length; i++)
+              Material(
+                key: ValueKey(_ordineCampi[i]),
+                color: Colors.transparent,
+                child: Row(children: [
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+                      child: Icon(Icons.drag_indicator_rounded, color: grigio500),
+                    ),
+                  ),
+                  Checkbox(
+                    value: _campiAccesi.contains(_ordineCampi[i]),
+                    activeColor: ambraScuro,
+                    onChanged: (si) {
+                      final k = _ordineCampi[i];
+                      if (si != true && _campiAccesi.length == 1) {
+                        avviso(context, 'Lascia almeno un dato acceso');
+                        return;
+                      }
+                      setState(() => si == true ? _campiAccesi.add(k) : _campiAccesi.remove(k));
+                      _salvaCampi();
+                    },
+                  ),
+                  Expanded(
+                    child: Text(nomeCampoListino(_ordineCampi[i]),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: _campiAccesi.contains(_ordineCampi[i]) ? navy : grigio500,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  if (eColonna(_ordineCampi[i])) ...[
+                    const Pilla('dal file', ambraScuro, piena: false),
+                    IconButton(
+                      tooltip: 'Togli dall\'elenco',
+                      icon: const Icon(Icons.close_rounded, color: grigio500, size: 20),
+                      onPressed: () => _togliColonna(_ordineCampi[i]),
+                    ),
+                  ],
+                ]),
+              ),
+          ],
+        ),
+        TextButton(
+          onPressed: () async {
+            await impostazioni.salvaCampiListino(const []);
+            setState(() {
+              _ordineCampi = _campiInOrdine();
+              _campiAccesi = {...campiPredefinitiListino};
+            });
+          },
+          child: const Text('Torna a quelli di serie'),
+        ),
       ]),
     );
   }

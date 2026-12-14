@@ -209,6 +209,45 @@ class Impostazioni implements MemoriaSincro, MemoriaCoppia {
     await _p.setString('drive_impronta', impronta);
   }
 
+  // ───────────────────────── campi del listino ─────────────────────────
+
+  List<String> _lista(String chiave) {
+    final t = _p.getString(chiave);
+    if (t == null) return const [];
+    try {
+      return [for (final v in jsonDecode(t) as List) '$v'];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// I dati degli articoli da vedere, nell'ordine scelto (chiavi di campi_listino.dart); vuota = come sempre.
+  List<String> get campiListino => _lista('campi_listino');
+  Future<void> salvaCampiListino(List<String> chiavi) => _p.setString('campi_listino', jsonEncode(chiavi));
+
+  /// Le colonne in più trovate nei listini caricati (Marca, Modello…), fra cui scegliere.
+  List<String> get colonneListino => _lista('colonne_listino');
+
+  /// Aggiunge le colonne di un listino appena caricato; restituisce quelle mai viste prima.
+  Future<List<String>> aggiungiColonneListino(Iterable<String> colonne) async {
+    final l = [...colonneListino];
+    final nuove = <String>[];
+    for (final c in colonne) {
+      final k = c.toLowerCase().trim();
+      if (c.trim().isEmpty || l.any((x) => x.toLowerCase().trim() == k)) continue;
+      l.add(c);
+      nuove.add(c);
+    }
+    if (nuove.isNotEmpty) await _p.setString('colonne_listino', jsonEncode(l));
+    return nuove;
+  }
+
+  /// Toglie dall'elenco una colonna che non serve più (e dalla scelta).
+  Future<void> togliColonnaListino(String colonna) async {
+    await _p.setString('colonne_listino', jsonEncode([for (final c in colonneListino) if (c != colonna) c]));
+    await salvaCampiListino([for (final k in campiListino) if (k != 'col:$colonna') k]);
+  }
+
   /// Le cifre della home nascoste (come in un'app della banca).
   bool get cifreNascoste => _p.getBool('cifre_nascoste') ?? true;
   Future<void> nascondiCifre(bool si) => _p.setBool('cifre_nascoste', si);

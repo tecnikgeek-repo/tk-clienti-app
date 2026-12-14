@@ -135,6 +135,7 @@ class Articolo {
     this.categoria = '',
     this.note = '',
     this.origine = origineManuale,
+    this.campi = '',
     int? createdAt,
     int? updatedAt,
   })  : createdAt = createdAt ?? adesso(),
@@ -151,6 +152,9 @@ class Articolo {
   /// «listino» = arriva dal file XLSX/CSV (la sincronizzazione può aggiornarlo o toglierlo);
   /// «manuale» = aggiunto a mano, la sincronizzazione non lo tocca.
   String origine;
+
+  /// Le altre colonne del listino (Marca, Modello, Colore…) in righe «Nome: valore», come i campi del cliente.
+  String campi;
   int createdAt, updatedAt;
 
   /// Prezzo proposto nel preventivo: il rivenditore se c'è, altrimenti il listino.
@@ -169,6 +173,7 @@ class Articolo {
         categoria: _s(r['categoria']),
         note: _s(r['note']),
         origine: _s(r['origine'], origineManuale),
+        campi: _s(r['campi']),
         createdAt: _i(r['createdAt'], adesso()),
         updatedAt: _i(r['updatedAt'], adesso()),
       );
@@ -186,6 +191,7 @@ class Articolo {
         'categoria': categoria,
         'note': note,
         'origine': origine,
+        'campi': campi,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
       };

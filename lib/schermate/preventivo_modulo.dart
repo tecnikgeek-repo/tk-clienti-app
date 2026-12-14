@@ -7,6 +7,7 @@ import '../app.dart';
 import '../dati/formati.dart';
 import '../dati/modelli.dart';
 import '../tema.dart';
+import 'dati_articolo.dart';
 import 'clienti.dart';
 import 'preventivi.dart';
 
@@ -519,28 +520,8 @@ class _AggiungiRigaState extends State<_AggiungiRiga> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
                         child: Row(children: [
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Row(children: [
-                                CodiceArticolo(a.codice),
-                                const SizedBox(width: 8),
-                                Text(euro(a.prezzoVendita),
-                                    style: const TextStyle(color: accentoScuro, fontWeight: FontWeight.w800)),
-                                const Spacer(),
-                                if (a.giacenza != 0)
-                                  Text('Giac. ${numero(a.giacenza)}',
-                                      style: TextStyle(
-                                          color: a.giacenza > 0 ? verdeScuro : rosso,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700)),
-                              ]),
-                              const SizedBox(height: 3),
-                              Text(a.descrizione,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: grigio500, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                            ]),
-                          ),
+                          // i dati scelti nelle Impostazioni, nel loro ordine
+                          Expanded(child: DatiArticolo(a)),
                           const SizedBox(width: 8),
                           const Icon(Icons.add_circle_rounded, color: accento),
                         ]),

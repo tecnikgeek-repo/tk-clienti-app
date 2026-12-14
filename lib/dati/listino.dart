@@ -7,13 +7,15 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 
+import 'campi_cliente.dart';
+import 'campi_listino.dart';
 import 'formati.dart';
 import 'json_android.dart';
 import 'modelli.dart';
 import '../kit_tk.dart';
 
 class LetturaListino {
-  LetturaListino(this.articoli, this.codiciVisti, this.totali, this.errori);
+  LetturaListino(this.articoli, this.codiciVisti, this.totali, this.errori, [this.colonne = const []]);
 
   /// Articoli da scrivere (id > 0 = aggiorna quello che c'è); quelli «manuali» sono già esclusi.
   final List<Articolo> articoli;
@@ -22,7 +24,31 @@ class LetturaListino {
   final Set<String> codiciVisti;
   final int totali;
   final List<String> errori;
+
+  /// Le colonne in più del file (Marca, Modello…), nell'ordine del file: finiscono nei «campi» dell'articolo.
+  final List<String> colonne;
 }
+
+/// Colonne che non sono dati dell'articolo: «origine» la scrive l'app quando riscrive il file.
+const _nonColonne = {'origine'};
+
+/// Le colonne in più: tutte quelle con un titolo che non sono già un dato fisso. Indice → nome.
+Map<int, String> _colonneInPiu(List<String> titoli, Set<int> usate) {
+  final out = <int, String>{};
+  final visti = <String>{};
+  for (var i = 0; i < titoli.length; i++) {
+    final nome = nomeColonna(titoli[i]);
+    if (usate.contains(i) || nome.isEmpty || _nonColonne.contains(nome.toLowerCase())) continue;
+    if (visti.add(chiaveConfronto(nome))) out[i] = nome;
+  }
+  return out;
+}
+
+/// Le colonne in più di una riga, in testo «Nome: valore» (le vuote non si scrivono).
+String _campiRiga(Map<int, String> colonne, String Function(int) cella) => scriviCampi([
+      for (final e in colonne.entries)
+        if (cella(e.key).trim().isNotEmpty) Campo(e.value, cella(e.key).trim()),
+    ]);
 
 /// Legge il file del listino in base all'estensione. [esistenti] = articoli attuali per codice.
 /// [origine] = di quale listino sono gli articoli (quello principale o un listino in più).
@@ -56,6 +82,7 @@ Articolo _componi({
   required String ean,
   required int? pagina,
   required double giacenza,
+  required String campi,
 }) =>
     Articolo(
       id: e?.id ?? 0,
@@ -70,6 +97,7 @@ Articolo _componi({
       categoria: e?.categoria ?? '',
       note: e?.note ?? '',
       origine: origine,
+      campi: campi,
       createdAt: e?.createdAt ?? adesso(),
       updatedAt: adesso(),
     );
@@ -146,7 +174,8 @@ LetturaListino leggiXlsx(Uint8List dati, Map<String, Articolo> esistenti, {Strin
   }
   if (righe.isEmpty) return LetturaListino(const [], const {}, 0, ['Foglio vuoto']);
 
-  final intestazione = [for (final h in righe.first) h.toLowerCase().trim()];
+  final titoli = righe.first;
+  final intestazione = [for (final h in titoli) h.toLowerCase().trim()];
   int indice(List<String> nomi) {
     for (final n in nomi) {
       final i = intestazione.indexOf(n);
@@ -165,6 +194,7 @@ LetturaListino leggiXlsx(Uint8List dati, Map<String, Articolo> esistenti, {Strin
   if (iCodice < 0) {
     return LetturaListino(const [], const {}, righe.length - 1, ["Colonna 'codice' non trovata nell'intestazione"]);
   }
+  final colonne = _colonneInPiu(titoli, {iCodice, iDescr, iListino, iRiv, iEan, iPag, iGia});
 
   String cella(List<String> r, int i) => i < 0 || i >= r.length ? '' : r[i];
   final perCodice = <String, Articolo>{};
@@ -186,9 +216,10 @@ LetturaListino leggiXlsx(Uint8List dati, Map<String, Articolo> esistenti, {Strin
       ean: iEan >= 0 ? cella(r, iEan).trim() : (e?.ean13 ?? ''),
       pagina: iPag >= 0 ? int.tryParse(cella(r, iPag).trim()) : e?.pagina,
       giacenza: iGia >= 0 ? _numero(cella(r, iGia), e?.giacenza ?? 0) : (e?.giacenza ?? 0),
+      campi: _campiRiga(colonne, (i) => cella(r, i)),
     );
   }
-  return LetturaListino(perCodice.values.toList(), visti, righe.length - 1, const []);
+  return LetturaListino(perCodice.values.toList(), visti, righe.length - 1, const [], colonne.values.toList());
 }
 
 // ───────────────────────── CSV ─────────────────────────
@@ -225,6 +256,7 @@ LetturaListino leggiCsv(Uint8List dati, Map<String, Articolo> esistenti, {String
   final perCodice = <String, Articolo>{};
   final visti = <String>{};
   List<String>? intestazione;
+  var colonne = <int, String>{};
   var totali = 0;
   final righe = const LineSplitter().convert(testo);
   for (var n = 0; n < righe.length; n++) {
@@ -233,6 +265,10 @@ LetturaListino leggiCsv(Uint8List dati, Map<String, Articolo> esistenti, {String
     final campi = _campiCsv(riga, riga.contains(';') ? ';' : ',');
     if (intestazione == null) {
       intestazione = [for (final c in campi) c.trim().toLowerCase()];
+      colonne = _colonneInPiu(campi, {
+        for (final n in ['codice', 'descrizione', 'prezzo_listino', 'prezzo_rivenditore', 'ean13', 'pagina', 'giacenza'])
+          intestazione.indexOf(n),
+      });
       continue;
     }
     totali++;
@@ -261,9 +297,10 @@ LetturaListino leggiCsv(Uint8List dati, Map<String, Articolo> esistenti, {String
       ean: oppure(cella('ean13'), e?.ean13 ?? ''),
       pagina: int.tryParse(cella('pagina').trim()) ?? e?.pagina,
       giacenza: _numero(cella('giacenza'), e?.giacenza ?? 0),
+      campi: _campiRiga(colonne, (i) => i < campi.length ? campi[i] : ''),
     );
   }
-  return LetturaListino(perCodice.values.toList(), visti, totali, errori);
+  return LetturaListino(perCodice.values.toList(), visti, totali, errori, colonne.values.toList());
 }
 
 // ───────────────────────── riscrittura Excel ─────────────────────────
@@ -308,12 +345,24 @@ String _foglio(List<Articolo> articoli) {
   void num(int col, int riga, double v) =>
       b.write('<c r="${_lettera(col)}$riga"><v>${v == v.truncateToDouble() ? v.toInt() : doubleJava(v)}</v></c>');
 
+  // le colonne in più degli articoli (Marca, Modello…) dopo quelle fisse, nell'ordine in cui si incontrano
+  final colonne = <String, String>{};
+  final campiDi = <List<Campo>>[];
+  for (final a in articoli) {
+    final c = leggiCampi(a.campi);
+    campiDi.add(c);
+    for (final x in c) {
+      colonne.putIfAbsent(chiaveConfronto(x.nome), () => x.nome);
+    }
+  }
   b.write('<row r="1">');
-  const titoli = ['codice', 'descrizione', 'prezzo_listino', 'prezzo_rivenditore', 'ean13', 'pagina', 'giacenza', 'origine'];
+  const fissi = ['codice', 'descrizione', 'prezzo_listino', 'prezzo_rivenditore', 'ean13', 'pagina', 'giacenza', 'origine'];
+  final titoli = [...fissi, ...colonne.values];
   for (var i = 0; i < titoli.length; i++) {
     testo(i, 1, titoli[i]);
   }
   b.write('</row>');
+  final chiavi = colonne.keys.toList();
   for (var i = 0; i < articoli.length; i++) {
     final a = articoli[i];
     final r = i + 2;
@@ -330,6 +379,14 @@ String _foglio(List<Articolo> articoli) {
     }
     num(6, r, a.giacenza);
     testo(7, r, a.origine);
+    // Excel vuole le celle di una riga in ordine di colonna
+    final celle = <(int, String)>[
+      for (final c in campiDi[i])
+        if (c.valore.isNotEmpty) (chiavi.indexOf(chiaveConfronto(c.nome)), c.valore),
+    ]..sort((x, y) => x.$1.compareTo(y.$1));
+    for (final (j, v) in celle) {
+      if (j >= 0) testo(fissi.length + j, r, v);
+    }
     b.write('</row>');
   }
   b.write('</sheetData></worksheet>');
@@ -365,7 +422,8 @@ const _stili = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>'
     '</styleSheet>';
 
-/// File Excel del listino: codice | descrizione | prezzo_listino | prezzo_rivenditore | ean13 | pagina | giacenza | origine
+/// File Excel del listino: codice | descrizione | prezzo_listino | prezzo_rivenditore | ean13 | pagina | giacenza | origine,
+/// poi le colonne in più degli articoli (Marca, Modello…).
 List<int> scriviXlsx(List<Articolo> articoli) {
   final a = Archive();
   void aggiungi(String nome, String testo) {
@@ -402,8 +460,10 @@ String hashArticoli(List<Articolo> articoli) {
       ..write('|')
       ..write(doubleJava(a.giacenza))
       ..write('|')
-      ..write(a.origine)
-      ..write('\n');
+      ..write(a.origine);
+    // le colonne in più solo se ci sono: per chi non le ha l'impronta resta quella di prima
+    if (a.campi.isNotEmpty) b..write('|')..write(a.campi);
+    b.write('\n');
   }
   return sha256.convert(utf8.encode(b.toString())).toString();
 }

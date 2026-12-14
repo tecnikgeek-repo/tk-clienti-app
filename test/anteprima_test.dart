@@ -162,5 +162,19 @@ void main() {
     regista.esito = 'Tutto OK';
     await _scatta(t, const SchermataImpostazioni(), 'impostazioni-drive', alto: 3000);
     await t.runAsync(() => impostazioni.impostaDrive(false));
+    // dati degli articoli scelti nelle Impostazioni: le colonne in più del listino, nell'ordine deciso
+    late int idPompa;
+    await t.runAsync(() async {
+      idPompa = (await archivio.salvaArticolo(Articolo(
+          codice: 'POMP-3', descrizione: 'Pompa di ricircolo per impianti di riscaldamento', prezzoListino: 189,
+          giacenza: 3, origine: 'listino', campi: 'Marca: Grundfos\nModello: UPS 25-60\nColore: grigio')))!;
+      await impostazioni.aggiungiColonneListino(['Marca', 'Modello', 'Colore']);
+      await impostazioni.salvaCampiListino(['codice', 'prezzo', 'col:Marca', 'descrizione', 'col:Modello']);
+    });
+    await _scatta(t, const SchermataArticoli(), 'articoli-dati-scelti');
+    await _scatta(t, SchermataArticolo(id: idPompa), 'articolo-dati-scelti');
+    await _scatta(t, const SchermataImpostazioni(), 'impostazioni-dati-articoli', alto: 4400);
+    expect(find.text('Dati degli articoli'), findsNothing); // la pagina è già chiusa
+    await t.runAsync(() => impostazioni.salvaCampiListino(const []));
   });
 }

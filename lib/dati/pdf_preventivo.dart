@@ -141,11 +141,33 @@ List<String> _aCapo(String testo, int massimo) {
   return righe;
 }
 
-double _altezzaRiga(RigaPreventivo r) => 14 + _aCapo(r.descrizione, 28).length * 12 + 6;
+/// Le righe dei dati dell'articolo (Marca, Modello…) sotto la descrizione, in piccolo.
+/// Si va a capo fra un dato e l'altro (mai a metà di «Marca: Bosch», se ci sta in una riga).
+List<String> _dettagli(String s) {
+  if (s.trim().isEmpty) return const [];
+  final righe = <String>[];
+  var r = '';
+  for (final pezzo in s.split(' · ')) {
+    if (r.isEmpty) {
+      r = pezzo;
+    } else if (r.length + 3 + pezzo.length <= 36) {
+      r = '$r · $pezzo';
+    } else {
+      righe.addAll(_aCapo(r, 36));
+      r = pezzo;
+    }
+  }
+  if (r.isNotEmpty) righe.addAll(_aCapo(r, 36));
+  return righe;
+}
+
+double _altezzaRiga(RigaPreventivo r, [String dettagli = '']) =>
+    14 + _aCapo(r.descrizione, 28).length * 12 + _dettagli(dettagli).length * 10 + 6;
 
 String _intero(double v) => v.round().toString();
 
 /// Crea il PDF; i font (Roboto) arrivano dagli asset dell'app o, nei test, dal disco.
+/// [dettagli] = per ogni riga i dati dell'articolo scelti nelle Impostazioni (Marca, Modello…), '' = niente.
 Future<Uint8List> creaPdfPreventivo(
   Preventivo p,
   Cliente c,
@@ -153,7 +175,9 @@ Future<Uint8List> creaPdfPreventivo(
   Intestazione it, {
   required ByteData fontNormale,
   required ByteData fontGrassetto,
+  List<String> dettagli = const [],
 }) async {
+  String det(int i) => i < dettagli.length ? dettagli[i] : '';
   final doc = PdfDocument();
   final normale = PdfTtfFont(doc, fontNormale);
   final grassetto = PdfTtfFont(doc, fontGrassetto);
@@ -163,8 +187,8 @@ Future<Uint8List> creaPdfPreventivo(
   // (prima pagina: le righe partono a 282; le altre, con la testata ridotta, a 130)
   var totPagine = 1;
   var yStima = 282.0;
-  for (final r in righe) {
-    final h = _altezzaRiga(r);
+  for (var i = 0; i < righe.length; i++) {
+    final h = _altezzaRiga(righe[i], det(i));
     if (yStima + h > _pagH - _margGiu - 200) {
       totPagine++;
       yStima = 130;
@@ -178,7 +202,7 @@ Future<Uint8List> creaPdfPreventivo(
   y = _destinatario(t, y, c);
   y = _intestazioneTabella(t, y + 18);
   for (var i = 0; i < righe.length; i++) {
-    final h = _altezzaRiga(righe[i]);
+    final h = _altezzaRiga(righe[i], det(i));
     if (y + h > _pagH - _margGiu - 200) {
       _piede(t, numPagina, totPagine, it);
       numPagina++;
@@ -186,7 +210,7 @@ Future<Uint8List> creaPdfPreventivo(
       y = _testata(t, it, p, ridotta: true);
       y = _intestazioneTabella(t, y + 12);
     }
-    _riga(t, y, i + 1, righe[i]);
+    _riga(t, y, i + 1, righe[i], det(i));
     y += h;
   }
   y += 24;
@@ -265,13 +289,17 @@ double _intestazioneTabella(_Tela t, double y0) {
   return y0 + h;
 }
 
-void _riga(_Tela t, double y0, int indice, RigaPreventivo r) {
+void _riga(_Tela t, double y0, int indice, RigaPreventivo r, [String dettagli = '']) {
   final desc = _aCapo(r.descrizione, 28);
-  final h = 14 + desc.length * 12 + 6.0;
+  final det = _dettagli(dettagli);
+  final h = _altezzaRiga(r, dettagli);
   if (indice.isEven) t.rett(_margX, y0, _contW, h, _zebra);
   t.testo(r.codice, _col1, y0 + 14, 9, bold: true);
   for (var i = 0; i < desc.length; i++) {
     t.testo(desc[i], _col2, y0 + 14 + i * 12, 9, colore: _testo2);
+  }
+  for (var i = 0; i < det.length; i++) {
+    t.testo(det[i], _col2, y0 + 14 + desc.length * 12 + i * 10 - 1, 7.5, colore: _tenue);
   }
   t.testo('${numero(r.quantita)} ${r.unitaMisura}', _col3, y0 + 14, 9, colore: _testo2, a: _Alline.dx);
   t.testo(euro(r.prezzoUnitario), _col4, y0 + 14, 9, colore: _testo2, a: _Alline.dx);

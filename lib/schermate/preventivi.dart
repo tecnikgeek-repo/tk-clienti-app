@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
+import '../dati/campi_listino.dart';
 import '../dati/file_collegati.dart';
 import '../dati/formati.dart';
 import '../dati/modelli.dart';
@@ -181,7 +182,17 @@ class _SchermataPreventivoState extends State<SchermataPreventivo> {
     }
     setState(() => _generando = true);
     try {
+      // sotto la descrizione i dati dell'articolo scelti nelle Impostazioni (Marca, Modello…)
+      final scelti = campiScelti(impostazioni.campiListino);
+      final dettagli = [
+        for (final r in pcr.righe)
+          if (r.articoloId case final id?)
+            switch (await archivio.articolo(id)) { final a? => dettagliPdfArticolo(a, scelti), null => '' }
+          else
+            '',
+      ];
       final byte = await creaPdfPreventivo(pcr.preventivo, c, pcr.righe, impostazioni.intestazione,
+          dettagli: dettagli,
           fontNormale: await rootBundle.load('assets/font/Roboto-Regular.ttf'),
           fontGrassetto: await rootBundle.load('assets/font/Roboto-Bold.ttf'));
       final cartella = Directory('${(await getTemporaryDirectory()).path}/preventivi')..createSync(recursive: true);

@@ -4,14 +4,15 @@
 // su tutti i dispositivi, e la tabella «eliminati» (le cancellazioni non devono ricomparire da un altro dispositivo).
 // Schema 5 (coppia con tk-note): «rifNote» nel cliente, l'uid della sua cartella in tk-note.
 // Schema 6: «campi», gli altri dati del cliente (Vettura, Targa, Km…) in righe «Nome: valore», come in tk-note.
+// Schema 7: «campi» anche negli articoli: le altre colonne del listino (Marca, Modello…).
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 const nomeDatabase = 'tk_clienti.db';
-const versioneDatabase = 6;
+const versioneDatabase = 7;
 
 /// Schema identico a quello creato da Room alla versione 3 (per chi installa da zero), più le aggiunte del 4.
-const _schema = [..._schema3, ..._schema4, ..._schema5, ..._schema6];
+const _schema = [..._schema3, ..._schema4, ..._schema5, ..._schema6, ..._schema7];
 
 const _schema3 = [
   'CREATE TABLE IF NOT EXISTS clienti (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, nome TEXT NOT NULL, '
@@ -60,6 +61,9 @@ const _schema5 = ["ALTER TABLE clienti ADD COLUMN rifNote TEXT NOT NULL DEFAULT 
 /// Aggiunta dello schema 6: gli altri dati del cliente.
 const _schema6 = ["ALTER TABLE clienti ADD COLUMN campi TEXT NOT NULL DEFAULT ''"];
 
+/// Aggiunta dello schema 7: le altre colonne del listino negli articoli.
+const _schema7 = ["ALTER TABLE articoli ADD COLUMN campi TEXT NOT NULL DEFAULT ''"];
+
 /// Dà un uid a chi non ce l'ha (dopo la migrazione e, per sicurezza, a ogni apertura).
 Future<void> assegnaUid(DatabaseExecutor db) async {
   for (final t in ['clienti', 'preventivi', 'movimenti_magazzino']) {
@@ -94,6 +98,12 @@ Future<void> _migra(Database db, int da) async {
   }
   if (da < 6) {
     for (final s in _schema6) {
+      await db.execute(s);
+    }
+  }
+  // la colonna potrebbe esserci già (database rimesso a una versione vecchia): si aggiunge solo se manca
+  if (da < 7 && !(await db.rawQuery('PRAGMA table_info(articoli)')).any((c) => c['name'] == 'campi')) {
+    for (final s in _schema7) {
       await db.execute(s);
     }
   }

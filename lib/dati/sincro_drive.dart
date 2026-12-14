@@ -88,7 +88,10 @@ class SincroClienti {
       'app': _app,
       'formato': _formato,
       'clienti': [for (final r in clienti) _senza(r, ['id'])],
-      'articoli': [for (final r in articoli) _senza(r, ['id'])],
+      // «campi» (le colonne in più del listino) solo se ci sono: il file resta quello di prima per chi non le ha
+      'articoli': [
+        for (final r in articoli) _senza(r, ['id', if ('${r['campi'] ?? ''}'.isEmpty) 'campi']),
+      ],
       'preventivi': [
         for (final r in await db.query('preventivi', orderBy: 'uid'))
           {
