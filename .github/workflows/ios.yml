@@ -119,6 +119,14 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/chiave.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
 
+      - name: Salva i simboli dell'offuscamento
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simboli-ios
+          path: ${{ runner.temp }}/simboli/*.symbols
+          retention-days: 90
+
   revisione:
     needs: [controlla, testflight]
     if: ${{ !cancelled() && needs.controlla.result == 'success' && (needs.testflight.result == 'success' || needs.testflight.result == 'skipped') }}
@@ -138,11 +146,3 @@ jobs:
           pip install -q pyjwt cryptography
           NOTE=$(python3 "$RUNNER_TEMP/tk-app-store/note.py" 4000)
           python3 "$RUNNER_TEMP/tk-app-store/ios_invia.py" 6829888913 "${{ needs.controlla.outputs.versione }}" "${{ needs.controlla.outputs.build }}" "$NOTE"
-
-      - name: Salva i simboli dell'offuscamento
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: simboli-ios
-          path: ${{ runner.temp }}/simboli/*.symbols
-          retention-days: 90
