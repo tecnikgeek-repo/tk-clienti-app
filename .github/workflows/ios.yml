@@ -82,7 +82,7 @@ jobs:
 
       - name: Configurazione del progetto
         run: |
-          flutter build ios --config-only --no-codesign --release --dart-define=TK_PLAY=true
+          flutter build ios --config-only --no-codesign --release --dart-define=TK_PLAY=true --obfuscate --split-debug-info="$RUNNER_TEMP/simboli"
           if [ -f ios/Podfile ]; then (cd ios && pod install --repo-update); fi
 
       - name: Archivio firmato
@@ -138,3 +138,11 @@ jobs:
           pip install -q pyjwt cryptography
           NOTE=$(python3 "$RUNNER_TEMP/tk-app-store/note.py" 4000)
           python3 "$RUNNER_TEMP/tk-app-store/ios_invia.py" 6829888913 "${{ needs.controlla.outputs.versione }}" "${{ needs.controlla.outputs.build }}" "$NOTE"
+
+      - name: Salva i simboli dell'offuscamento
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simboli-ios
+          path: ${{ runner.temp }}/simboli/*.symbols
+          retention-days: 90
